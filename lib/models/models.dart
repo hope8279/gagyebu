@@ -1,0 +1,249 @@
+import 'package:material_ui/material_ui.dart';
+
+/// 거래 종류: 수입, 지출, 이체.
+enum TxType {
+  income('수입'),
+  expense('지출'),
+  transfer('이체');
+
+  const TxType(this.label);
+  final String label;
+}
+
+/// 계좌 묶음. 카드는 부채로 계산돼요.
+enum AccountGroup {
+  cash('현금'),
+  bank('은행'),
+  card('카드'),
+  saving('저축'),
+  invest('투자');
+
+  const AccountGroup(this.label);
+  final String label;
+}
+
+/// 날짜만 다루기 위한 도우미 (시간은 버림).
+DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+String dateKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime parseDateKey(String s) =>
+    DateTime(int.parse(s.substring(0, 4)), int.parse(s.substring(5, 7)), int.parse(s.substring(8, 10)));
+
+class Txn {
+  Txn({
+    required this.id,
+    required this.type,
+    required DateTime date,
+    required this.amount,
+    this.category = '',
+    required this.accountId,
+    this.toAccountId,
+    this.memo = '',
+    int? createdAt,
+    this.recurId,
+  }) : date = dateOnly(date),
+       createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
+
+  final String id;
+  final TxType type;
+  final DateTime date;
+  final int amount;
+  final String category;
+  final String accountId;
+  final String? toAccountId;
+  final String memo;
+  final int createdAt;
+  final String? recurId;
+
+  Txn copyWith({
+    TxType? type,
+    DateTime? date,
+    int? amount,
+    String? category,
+    String? accountId,
+    String? toAccountId,
+    String? memo,
+  }) => Txn(
+    id: id,
+    type: type ?? this.type,
+    date: date ?? this.date,
+    amount: amount ?? this.amount,
+    category: category ?? this.category,
+    accountId: accountId ?? this.accountId,
+    toAccountId: toAccountId ?? this.toAccountId,
+    memo: memo ?? this.memo,
+    createdAt: createdAt,
+    recurId: recurId,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'type': type.index,
+    'date': dateKey(date),
+    'amount': amount,
+    'category': category,
+    'account': accountId,
+    'to_account': toAccountId,
+    'memo': memo,
+    'created': createdAt,
+    'recur_id': recurId,
+  };
+
+  factory Txn.fromMap(Map<String, Object?> m) => Txn(
+    id: m['id'] as String,
+    type: TxType.values[m['type'] as int],
+    date: parseDateKey(m['date'] as String),
+    amount: m['amount'] as int,
+    category: (m['category'] as String?) ?? '',
+    accountId: m['account'] as String,
+    toAccountId: m['to_account'] as String?,
+    memo: (m['memo'] as String?) ?? '',
+    createdAt: m['created'] as int?,
+    recurId: m['recur_id'] as String?,
+  );
+}
+
+class Account {
+  Account({required this.id, required this.name, required this.group, this.initial = 0, this.sort = 0});
+
+  final String id;
+  final String name;
+  final AccountGroup group;
+
+  /// 앱을 쓰기 시작할 때의 잔액. 카드는 갚아야 할 금액을 음수로 둬요.
+  final int initial;
+  final int sort;
+
+  Account copyWith({String? name, AccountGroup? group, int? initial}) => Account(
+    id: id,
+    name: name ?? this.name,
+    group: group ?? this.group,
+    initial: initial ?? this.initial,
+    sort: sort,
+  );
+
+  Map<String, Object?> toMap() => {'id': id, 'name': name, 'grp': group.index, 'initial': initial, 'sort': sort};
+
+  factory Account.fromMap(Map<String, Object?> m) => Account(
+    id: m['id'] as String,
+    name: m['name'] as String,
+    group: AccountGroup.values[m['grp'] as int],
+    initial: m['initial'] as int,
+    sort: (m['sort'] as int?) ?? 0,
+  );
+}
+
+/// 매월 같은 날 자동으로 들어가는 거래 (월세, 구독료, 급여 등).
+class Recurring {
+  Recurring({
+    required this.id,
+    required this.type,
+    required this.amount,
+    this.category = '',
+    required this.accountId,
+    this.toAccountId,
+    this.memo = '',
+    required this.day,
+    required this.next,
+  });
+
+  final String id;
+  final TxType type;
+  final int amount;
+  final String category;
+  final String accountId;
+  final String? toAccountId;
+  final String memo;
+
+  /// 매월 며칠 (1~31). 그 달에 없는 날이면 말일에 들어가요.
+  final int day;
+
+  /// 다음에 만들어질 날짜.
+  final DateTime next;
+
+  Recurring withNext(DateTime n) => Recurring(
+    id: id,
+    type: type,
+    amount: amount,
+    category: category,
+    accountId: accountId,
+    toAccountId: toAccountId,
+    memo: memo,
+    day: day,
+    next: n,
+  );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'type': type.index,
+    'amount': amount,
+    'category': category,
+    'account': accountId,
+    'to_account': toAccountId,
+    'memo': memo,
+    'day': day,
+    'next': dateKey(next),
+  };
+
+  factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
+    id: m['id'] as String,
+    type: TxType.values[m['type'] as int],
+    amount: m['amount'] as int,
+    category: (m['category'] as String?) ?? '',
+    accountId: m['account'] as String,
+    toAccountId: m['to_account'] as String?,
+    memo: (m['memo'] as String?) ?? '',
+    day: m['day'] as int,
+    next: parseDateKey(m['next'] as String),
+  );
+}
+
+/// 해당 연·월의 [day]일. 그 달에 없는 날이면 말일.
+DateTime clampedDay(int year, int month, int day) {
+  final last = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, day > last ? last : day);
+}
+
+class Category {
+  const Category(this.name, this.color);
+  final String name;
+  final Color color;
+}
+
+const expenseCategories = [
+  Category('식비', Color(0xFFE0663A)),
+  Category('카페·간식', Color(0xFFB07A48)),
+  Category('교통', Color(0xFF2B6CD4)),
+  Category('주거·통신', Color(0xFF6B5BD6)),
+  Category('생활용품', Color(0xFF1AA39A)),
+  Category('쇼핑', Color(0xFFD64F8C)),
+  Category('문화·여가', Color(0xFFD99A00)),
+  Category('의료·건강', Color(0xFF3C9D4A)),
+  Category('경조사', Color(0xFF8C6D5A)),
+  Category('기타', Color(0xFF8A9096)),
+];
+
+const incomeCategories = [
+  Category('급여', Color(0xFF00A862)),
+  Category('부수입', Color(0xFF2B6CD4)),
+  Category('용돈', Color(0xFFD99A00)),
+  Category('이자', Color(0xFF6B5BD6)),
+  Category('기타', Color(0xFF8A9096)),
+];
+
+const transferColor = Color(0xFF8A9096);
+
+List<Category> categoriesFor(TxType t) => switch (t) {
+  TxType.income => incomeCategories,
+  TxType.expense => expenseCategories,
+  TxType.transfer => const [],
+};
+
+Color categoryColor(TxType t, String name) {
+  for (final c in categoriesFor(t)) {
+    if (c.name == name) return c.color;
+  }
+  return transferColor;
+}

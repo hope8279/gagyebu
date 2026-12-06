@@ -1,0 +1,140 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gagyebu/data/sqlite_store.dart';
+import 'package:gagyebu/data/store.dart';
+import 'package:gagyebu/models/models.dart';
+import 'package:gagyebu/state/ledger.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<Ledger> emptyLedger(DateTime now, [LedgerStore? store]) async {
+  final l = Ledger(store ?? MemoryStore(), clock: () => now);
+  await l.load();
+  await l.clearAll();
+  return l;
+}
+
+Txn tx(Ledger l, TxType t, DateTime d, int a, {String c = '식비', String acc = 'bank', String? to}) =>
+    Txn(id: l.newId(), type: t, date: d, amount: a, category: c, accountId: acc, toAccountId: to);
+
+void main() {
+  final now = DateTime(2026, 12, 6, 14, 30);
+
+  test('첫 실행에는 예시 데이터와 예산이 들어가요', () async {
+    final l = Ledger(MemoryStore(), clock: () => now);
+    await l.load();
+    expect(l.hasSample, isTrue);
+    expect(l.txns, isNotEmpty);
+    expect(l.accounts.length, 4);
+    expect(l.budget, 1800000);
+    expect(l.month, DateTime(2026, 12));
+    // 예시의 반복 거래는 이미 기록된 날을 다시 만들지 않아요.
+    expect(l.txns.where((t) => t.recurId != null), isEmpty);
+    expect(l.txns.every((t) => !t.date.isAfter(DateTime(2026, 12, 6))), isTrue);
+  });
+
+  test('월 합계, 날짜별 묶음, 분류별 합계', () async {
+    final l = await emptyLedger(now);
+    await l.saveTxn(tx(l, TxType.income, DateTime(2026, 12, 1), 3000000, c: '급여'));
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 12, 2), 12000));
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 12, 2), 8000, c: '교통', acc: 'card'));
+    await l.saveTxn(tx(l, TxType.transfer, DateTime(2026, 12, 3), 500000, acc: 'bank', to: 'save'));
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 11, 30), 99999));
+    expect(l.month, DateTime(2026, 11)); // 저장한 내역의 달로 이동해요
+    l.goToday();
+
+    expect(l.monthIncome, 3000000);
+    expect(l.monthExpense, 20000); // 이체와 지난달은 빠져요
+    final days = l.monthByDay();
+    expect(days.map((e) => e.key.day), [3, 2, 1]);
+    expect(days[1].value.length, 2);
+    final cats = l.byCategory(l.month, TxType.expense);
+    expect(cats.first.name, '식비');
+    expect(cats.first.amount, 12000);
+    expect(l.monthByDay(query: '교통').single.value.single.amount, 8000);
+  });
+
+  test('계좌 잔액과 순자산 (카드는 부채)', () async {
+    final l = await emptyLedger(now);
+    await l.saveTxn(tx(l, TxType.income, DateTime(2026, 12, 1), 1000000, c: '급여'));
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 12, 2), 50000, acc: 'card'));
+    await l.saveTxn(tx(l, TxType.transfer, DateTime(2026, 12, 3), 200000, to: 'save'));
+    final b = l.balances();
+    expect(b['bank'], 800000);
+    expect(b['save'], 200000);
+    expect(b['card'], -50000);
+    final nw = l.netWorth();
+    expect(nw.assets, 1000000);
+    expect(nw.debts, 50000);
+  });
+
+  test('삭제 후 되돌리기', () async {
+    final l = await emptyLedger(now);
+    final t = tx(l, TxType.expense, DateTime(2026, 12, 2), 7000);
+    await l.saveTxn(t);
+    final removed = await l.deleteTxn(t.id);
+    expect(l.txns, isEmpty);
+    await l.restoreTxn(removed!);
+    expect(l.txns.single.id, t.id);
+  });
+
+  test('매월 반복: 지난 날짜분을 채우고 말일을 맞춰요', () async {
+    var clock = DateTime(2026, 12, 6);
+    final l = Ledger(MemoryStore(), clock: () => clock);
+    await l.load();
+    await l.clearAll();
+    await l.addRecurring(tx(l, TxType.expense, DateTime(2026, 10, 31), 15000, c: '문화·여가'));
+    // 10/31, 11/30 (11월엔 31일이 없음)
+    expect(l.txns.map((t) => dateKey(t.date)), ['2026-10-31', '2026-11-30']);
+    expect(l.recurring.single.next, DateTime(2026, 12, 31));
+
+    clock = DateTime(2027, 2, 28);
+    expect(await l.runRecurring(), 3); // 12/31, 1/31, 2/28 (2월은 말일)
+    expect(l.recurring.single.next, DateTime(2027, 3, 31));
+    expect(await l.runRecurring(), 0); // 두 번 불러도 겹치지 않아요
+  });
+
+  test('지난달 같은 기간 비교와 남은 날', () async {
+    final l = await emptyLedger(now);
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 11, 3), 10000));
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 11, 20), 50000));
+    l.goToday();
+    expect(l.previousPeriodTotal(TxType.expense), 10000); // 11/6 까지만
+    expect(l.daysElapsed, 6);
+    expect(l.daysLeft, 26);
+  });
+
+  test('쓰고 있는 계좌는 지울 수 없어요', () async {
+    final l = await emptyLedger(now);
+    await l.saveTxn(tx(l, TxType.expense, DateTime(2026, 12, 2), 7000, acc: 'cash'));
+    expect(await l.deleteAccount('cash'), isFalse);
+    final a = l.newAccount('체크카드', AccountGroup.card, 30000);
+    await l.saveAccount(a);
+    expect(a.initial, -30000);
+    expect(await l.deleteAccount(a.id), isTrue);
+  });
+
+  test('CSV 내보내기는 쉼표와 따옴표를 지켜요', () async {
+    final l = await emptyLedger(now);
+    final t = tx(l, TxType.expense, DateTime(2026, 12, 2), 7000).copyWith(memo: '김밥, "참치"');
+    await l.saveTxn(t);
+    expect(l.exportCsv().split('\n')[1], '2026-12-02,지출,"식비",7000,"급여 통장",,"김밥, ""참치"""');
+  });
+
+  test('SQLite 저장소: 저장한 내용이 다시 열어도 남아요', () async {
+    sqfliteFfiInit();
+    final store = SqliteStore(fileName: inMemoryDatabasePath, factory: databaseFactoryFfi);
+    final l = Ledger(store, clock: () => now);
+    await l.load();
+    expect(l.hasSample, isTrue);
+    final count = l.txns.length;
+    await l.addRecurring(tx(l, TxType.expense, DateTime(2026, 12, 1), 9900, c: '문화·여가'));
+    await l.setBudget(1234000);
+
+    final l2 = Ledger(store, clock: () => now);
+    await l2.load(); // 같은 DB 를 다시 읽음
+    expect(l2.txns.length, count + 1);
+    expect(l2.budget, 1234000);
+    expect(l2.recurring.length, 4);
+    expect(l2.accounts.map((a) => a.name), ['현금', '급여 통장', '신용카드', '적금']);
+    await store.close();
+  });
+}

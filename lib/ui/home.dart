@@ -1,0 +1,277 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../models/models.dart';
+import '../state/ledger.dart';
+import 'assets_view.dart';
+import 'calendar_view.dart';
+import 'daily_view.dart';
+import 'entry_sheet.dart';
+import 'format.dart';
+import 'stats_view.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final ledger = context.watch<Ledger>();
+    if (!ledger.ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+
+    final body = switch (tab) {
+      0 => const DailyView(),
+      1 => const CalendarView(),
+      2 => const StatsView(),
+      _ => const AssetsView(),
+    };
+
+    return Scaffold(
+      body: Column(
+        children: [
+          if (tab < 3) const MonthHeader() else const AssetsHeader(),
+          Expanded(child: body),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        key: const Key('add'),
+        tooltip: '내역 추가',
+        backgroundColor: AppColors.band(context),
+        foregroundColor: Colors.white,
+        shape: const CircleBorder(),
+        onPressed: () => showEntrySheet(context, date: tab == 1 ? ledger.selectedDay : null),
+        child: const Icon(Icons.add, size: 30),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (i) => setState(() => tab = i),
+        height: 64,
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.format_list_bulleted), label: '일일'),
+          NavigationDestination(icon: Icon(Icons.calendar_month_outlined), label: '달력'),
+          NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: '통계'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: '자산'),
+        ],
+      ),
+    );
+  }
+}
+
+/// 초록 띠: 달 이동, 이번 달 합계(크게), 수입/지출.
+class MonthHeader extends StatelessWidget {
+  const MonthHeader({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.watch<Ledger>();
+    final inc = l.monthIncome, exp = l.monthExpense, bal = inc - exp;
+    const white = TextStyle(color: Colors.white);
+    return Container(
+      color: AppColors.band(context),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 16, 14),
+          child: DefaultTextStyle(
+            style: white,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: '이전 달',
+                      onPressed: () => l.moveMonth(-1),
+                      icon: const Icon(Icons.chevron_left, color: Colors.white, size: 28),
+                    ),
+                    Text(
+                      '${l.month.year}년 ${l.month.month}월',
+                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                    ),
+                    IconButton(
+                      tooltip: '다음 달',
+                      onPressed: () => l.moveMonth(1),
+                      icon: const Icon(Icons.chevron_right, color: Colors.white, size: 28),
+                    ),
+                    const Spacer(),
+                    if (!l.isCurrentMonth)
+                      TextButton(
+                        onPressed: l.goToday,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor: Colors.white.withValues(alpha: .16),
+                        ),
+                        child: const Text('이번 달'),
+                      ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 0, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text('합계', style: white.copyWith(fontSize: 15, color: Colors.white70)),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '${wonSigned(bal)}원',
+                            key: const Key('balance'),
+                            style: white.copyWith(
+                              fontSize: 40,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                              height: 1.05,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.only(left: 10),
+                  padding: const EdgeInsets.only(top: 10),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: Colors.white30)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(child: _pair('수입', '${won(inc)}원')),
+                      Container(
+                        width: 1,
+                        height: 18,
+                        color: Colors.white30,
+                        margin: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
+                      Expanded(child: _pair('지출', '${won(exp)}원')),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pair(String k, String v) => Row(
+    children: [
+      Text(k, style: const TextStyle(color: Colors.white, fontSize: 15)),
+      const SizedBox(width: 8),
+      Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(
+            v,
+            style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// 거래 한 줄. 누르면 수정 화면이 열려요.
+class TxnTile extends StatelessWidget {
+  const TxnTile(this.t, {super.key});
+  final Txn t;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.read<Ledger>();
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final isTr = t.type == TxType.transfer;
+    final cat = isTr ? '이체' : t.category;
+    final sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
+    return InkWell(
+      onTap: () => showEntrySheet(context, existing: t),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 92,
+              child: Row(
+                children: [
+                  Dot(isTr ? transferColor : categoryColor(t.type, t.category)),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      cat,
+                      style: TextStyle(color: muted, fontSize: 14),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    t.memo.isEmpty ? cat : t.memo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          sub,
+                          style: TextStyle(color: muted, fontSize: 13),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (t.recurId != null) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.repeat, size: 14, color: muted, semanticLabel: '반복'),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              amountText(t),
+              style: TextStyle(color: AppColors.forType(context, t.type), fontWeight: FontWeight.w600, fontSize: 16),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 지우고 나서 되돌리기 버튼을 보여 줘요.
+Future<void> deleteWithUndo(BuildContext context, Txn t) async {
+  final l = context.read<Ledger>();
+  final messenger = ScaffoldMessenger.of(context);
+  final removed = await l.deleteTxn(t.id);
+  if (removed == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: const Text('내역을 삭제했어요.'),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(label: '되돌리기', onPressed: () => l.restoreTxn(removed)),
+      ),
+    );
+}
