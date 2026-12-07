@@ -1,0 +1,152 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gagyebu/capture/parser.dart';
+
+/// 카드사·은행에서 흔히 오는 형식의 예시 문구 (이름·금액은 예시).
+void main() {
+  final now = DateTime(2026, 12, 7, 20, 0);
+  ParsedPayment p(String s) => parsePayment(s, now: now)!;
+
+  void expectPay(String msg, PayKind kind, int amount, String merchant, String source, {DateTime? time}) {
+    final r = parsePayment(msg, now: now);
+    expect(r, isNotNull, reason: msg);
+    expect(r!.kind, kind, reason: msg);
+    expect(r.amount, amount, reason: msg);
+    expect(r.merchant, merchant, reason: msg);
+    expect(r.source, source, reason: msg);
+    if (time != null) expect(r.time, time, reason: msg);
+  }
+
+  group('카드 승인 문자', () {
+    test('신한카드 (한 줄)', () {
+      expectPay(
+        '[Web발신]\n신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원',
+        PayKind.expense,
+        12500,
+        '스타벅스',
+        '신한카드',
+        time: DateTime(2026, 12, 7, 12, 34),
+      );
+      expect(p('신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원').cardDigits, '1234');
+    });
+
+    test('KB국민카드 (여러 줄)', () {
+      expectPay(
+        '[Web발신]\nKB국민카드1234승인\n홍*동님\n45,000원 일시불\n12/06 19:02\n교촌치킨 역삼점\n누적 812,300원',
+        PayKind.expense,
+        45000,
+        '교촌치킨 역삼점',
+        'KB국민카드',
+        time: DateTime(2026, 12, 6, 19, 2),
+      );
+    });
+
+    test('롯데카드', () {
+      expectPay(
+        '[Web발신]\n롯데카드 승인\n홍*동님\n8,900원 일시불\n12/07 08:15\nGS25 선릉점\n누적 512,000원',
+        PayKind.expense,
+        8900,
+        'GS25 선릉점',
+        '롯데카드',
+      );
+    });
+
+    test('우리카드', () {
+      expectPay(
+        '[Web발신]\n우리카드(5678)승인\n홍*동님\n23,000원 일시불\n12/05 13:20\n김밥천국\n누적123,000원',
+        PayKind.expense,
+        23000,
+        '김밥천국',
+        '우리카드',
+      );
+    });
+
+    test('하나카드 (할부)', () {
+      final r = p('[Web발신]\n하나카드(9012)승인 홍*동님 1,200,000원 3개월 12/03 15:40 하이마트 누적2,345,000원');
+      expect(r.kind, PayKind.expense);
+      expect(r.amount, 1200000);
+      expect(r.merchant, '하이마트');
+      expect(r.source, '하나카드');
+      expect(r.installment, 3);
+    });
+
+    test('NH농협카드', () {
+      expectPay(
+        '[Web발신]\nNH카드3*4*승인\n홍*동\n15,800원 일시불\n12/07 11:05\n카카오T택시\n총누적 341,000원',
+        PayKind.expense,
+        15800,
+        '카카오T택시',
+        'NH농협카드',
+      );
+      expect(p('NH카드3*4*승인\n홍*동\n15,800원 일시불\n12/07 11:05\n카카오T택시').cardDigits, '3*4*');
+    });
+
+    test('승인 취소', () {
+      expectPay('[Web발신]\n신한카드(1234)승인취소 홍*동 12,500원 12/07 13:00 스타벅스', PayKind.cancel, 12500, '스타벅스', '신한카드');
+    });
+  });
+
+  group('은행·간편결제 앱 알림', () {
+    test('카카오뱅크 체크카드', () {
+      expectPay('카카오뱅크\n체크카드 결제 12,000원 | 맘스터치', PayKind.expense, 12000, '맘스터치', '카카오뱅크');
+    });
+
+    test('카카오뱅크 입금', () {
+      expectPay('[카카오뱅크] 홍*동(1234) 12/07 09:00 입금 500,000원 김철수 잔액 1,234,000원', PayKind.income, 500000, '김철수', '카카오뱅크');
+    });
+
+    test('토스뱅크 체크카드', () {
+      expectPay('토스뱅크\n체크카드 9,900원 결제 | 쿠팡', PayKind.expense, 9900, '쿠팡', '토스뱅크');
+    });
+
+    test('토스 결제 (가게에서)', () {
+      expectPay('토스\n올리브영에서 32,400원 결제했어요', PayKind.expense, 32400, '올리브영', '토스');
+    });
+
+    test('토스 입금', () {
+      final r = p('토스\n홍길동님이 50,000원을 보냈어요. 입금 완료');
+      expect(r.kind, PayKind.income);
+      expect(r.amount, 50000);
+    });
+  });
+
+  group('결제가 아닌 문자는 건너뛰어요', () {
+    for (final s in [
+      '[Web발신]\n[신한카드] 12월 결제예정금액은 812,300원입니다.',
+      '[Web발신]\n(광고) 롯데카드 연말 이벤트 최대 50,000원 할인!',
+      '[KB국민카드] 인증번호 [123456]를 입력해 주세요.',
+      '오늘 저녁 7시에 만나요',
+      '[하나카드] 12월 이용대금 명세서가 발송되었습니다. 청구금액 512,000원',
+    ]) {
+      test(s.split('\n').last, () => expect(parsePayment(s, now: now), isNull));
+    }
+  });
+
+  test('누적 금액이 앞에 와도 결제 금액을 골라요', () {
+    final r = p('KB국민카드 누적 812,300원\n홍*동님 45,000원 승인 12/06 19:02 교촌치킨');
+    expect(r.amount, 45000);
+  });
+
+  test('연말에 받은 작년 12월 결제는 작년으로', () {
+    final r = parsePayment('신한카드(1234)승인 홍*동 5,000원(일시불)12/31 23:50 GS25', now: DateTime(2027, 1, 1, 0, 10))!;
+    expect(r.time, DateTime(2026, 12, 31, 23, 50));
+  });
+
+  test('분류 짐작', () {
+    expect(guessCategory('스타벅스 역삼점', PayKind.expense), '카페·간식');
+    expect(guessCategory('카카오T택시', PayKind.expense), '교통');
+    expect(guessCategory('코레일 KTX', PayKind.expense), '교통');
+    expect(guessCategory('KT 통신요금', PayKind.expense), '주거·통신');
+    expect(guessCategory('교촌치킨', PayKind.expense), '식비');
+    expect(guessCategory('CGV 강남', PayKind.expense), '문화·여가');
+    expect(guessCategory('하이마트', PayKind.expense), '쇼핑');
+    expect(guessCategory('동네 꽃집', PayKind.expense), '기타');
+    expect(guessCategory('동네 꽃집', PayKind.expense, history: '경조사'), '경조사');
+    expect(guessCategory('김철수', PayKind.income), '기타');
+  });
+
+  test('같은 결제는 같은 열쇠 (문자와 앱 알림 중복 방지)', () {
+    final a = p('신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스');
+    final b = p('[Web발신]\n신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원');
+    expect(a.dedupeKey, b.dedupeKey);
+  });
+}

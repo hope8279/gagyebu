@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../capture/android_capture.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
+import 'family_screen.dart';
 import 'format.dart';
 import 'stats_view.dart' show ThousandsFormatter, parseWon;
 
@@ -119,6 +121,8 @@ class AssetsView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
+        const FamilyCard(),
+        const _AutoCaptureCard(),
         for (final g in groups) ...[
           section(g.label),
           for (final a in l.accounts.where((a) => a.group == g))
@@ -179,7 +183,10 @@ class AssetsView extends StatelessWidget {
         section('데이터'),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text('모든 기록은 이 휴대폰 안에만 저장돼요. 전체 ${l.txns.length}건.', style: TextStyle(color: muted, fontSize: 14)),
+          child: Text(
+            l.shared ? '가족 가계부와 맞춰져요. 전체 ${l.txns.length}건.' : '모든 기록은 이 휴대폰 안에만 저장돼요. 전체 ${l.txns.length}건.',
+            style: TextStyle(color: muted, fontSize: 14),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -192,7 +199,9 @@ class AssetsView extends StatelessWidget {
                 icon: const Icon(Icons.ios_share),
                 label: const Text('CSV로 내보내기'),
               ),
-              if (l.hasSample)
+              if (l.shared)
+                const SizedBox.shrink()
+              else if (l.hasSample)
                 TextButton(
                   style: TextButton.styleFrom(foregroundColor: AppColors.expense(context)),
                   onPressed: () async {
@@ -331,6 +340,60 @@ class _AccountFormState extends State<_AccountForm> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Android: 카드 결제 알림 자동 인식 켜기.
+class _AutoCaptureCard extends StatelessWidget {
+  const _AutoCaptureCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<AndroidCapture>();
+    if (!c.supported) return const SizedBox.shrink();
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      elevation: 0,
+      color: AppColors.soft(context),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  c.enabled ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                  color: c.enabled ? AppColors.band(context) : muted,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    c.enabled ? '결제 알림 자동 인식 켜짐' : '결제 알림 자동 인식',
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                  ),
+                ),
+                if (!c.enabled) FilledButton(onPressed: c.openSettings, child: const Text('켜기')),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              c.enabled
+                  ? '카드 승인·입금 알림과 문자가 오면 자동으로 기록해요. 같은 결제가 문자와 앱 알림으로 두 번 와도 한 번만 들어가요.'
+                  : '‘켜기’ → 목록에서 ‘나의 가계부’ → 허용. 회색으로 막혀 있으면 아래 ‘앱 정보’에서 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.',
+              style: TextStyle(color: muted, fontSize: 14, height: 1.5),
+            ),
+            if (!c.enabled)
+              TextButton(
+                onPressed: c.openAppInfo,
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                child: const Text('앱 정보 열기'),
+              ),
+          ],
+        ),
       ),
     );
   }

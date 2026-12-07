@@ -1,5 +1,13 @@
-# 코드를 올릴 때마다 테스트하고 Android APK 와 iOS 빌드를 만들어요.
-# 결과 파일은 GitHub 의 Actions 탭 → 해당 실행 → Artifacts 에서 받을 수 있어요.
+# main 에 올릴 때마다:
+#  1) 코드 검사 + 테스트
+#  2) Android APK 를 만들어 Releases 의 ‘latest’ 에 올려요 → 폰에서 바로 받기
+#  3) 아이폰용 웹앱을 GitHub Pages 에 올려요 → https://<아이디>.github.io/<저장소>/
+#
+# 필요한 저장소 Secrets (Settings → Secrets and variables → Actions):
+#   SUPABASE_URL  예: https://abcd1234.supabase.co
+#   SUPABASE_KEY  Supabase 의 Publishable key (sb_publishable_...)
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD  앱 서명 키 (매번 같은 서명 → 업데이트를 덮어 설치)
+# Supabase 값이 없으면 가족 동기화 없이 혼자 쓰는 앱으로 빌드돼요.
 name: build
 
 on:
@@ -9,10 +17,13 @@ on:
 
 env:
   FLUTTER_VERSION: 3.50.2
+  DEFINES: --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_KEY=${{ secrets.SUPABASE_KEY }}
 
 jobs:
-  test-and-android:
+  android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,15 +38,43 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --release
+      - name: 서명 키 준비 (Secrets 에 있으면)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > android/app/upload.jks
+            printf 'storeFile=upload.jks\nstorePassword=%s\nkeyAlias=gagyebu\nkeyPassword=%s\n' "$KS_PASS" "$KS_PASS" > android/key.properties
+          else
+            echo "::warning::서명 키 Secrets 가 없어서 임시 키로 서명해요. 이 APK 는 다음 버전으로 덮어 설치가 안 돼요."
+          fi
+      - run: flutter build apk --release --build-number=${{ github.run_number }} ${{ env.DEFINES }}
+      - run: cp build/app/outputs/flutter-apk/app-release.apk gagyebu.apk
       - uses: actions/upload-artifact@v4
         with:
           name: gagyebu-android-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: gagyebu.apk
+      - name: 폰에서 받을 수 있게 Releases 에 올리기
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 나의 가계부 (최신)
+          body: 폰에서 gagyebu.apk 를 눌러 받고 설치하세요. 업데이트도 같은 방법으로 덮어 설치하면 기록은 그대로 남아요.
+          files: gagyebu.apk
+          make_latest: true
 
-  ios:
-    runs-on: macos-latest
-    needs: test-and-android
+  web:
+    if: github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -44,14 +83,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # 서명 없이 빌드해요. 아이폰에 설치하려면 Apple 개발자 계정으로 서명이 필요해요 (README 참고).
-      - run: flutter build ios --release --no-codesign
-      - name: 서명 안 된 IPA 로 묶기
-        run: |
-          mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr gagyebu-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
+      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/" ${{ env.DEFINES }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: gagyebu-ios-unsigned
-          path: gagyebu-unsigned.ipa
+          path: build/web
+      - id: deploy
+        uses: actions/deploy-pages@v4

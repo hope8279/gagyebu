@@ -1,0 +1,77 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gagyebu/capture/capture.dart';
+import 'package:gagyebu/data/store.dart';
+import 'package:gagyebu/models/models.dart';
+import 'package:gagyebu/state/ledger.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 7, 20);
+
+  Future<(Ledger, Capturer)> setup() async {
+    final l = Ledger(MemoryStore(), clock: () => now);
+    await l.load();
+    await l.clearAll();
+    return (l, Capturer(l));
+  }
+
+  const shinhan = '[Web발신]\n신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원';
+
+  test('카드 문자 → 지출 내역, 카드 계좌는 자동으로 만들어요', () async {
+    final (l, c) = await setup();
+    final r = await c.handleText(shinhan, now: now);
+    expect(r.outcome, CaptureOutcome.added);
+    final t = l.txns.single;
+    expect(t.amount, 12500);
+    expect(t.memo, '스타벅스');
+    expect(t.category, '카페·간식');
+    expect(t.date, DateTime(2026, 12, 7));
+    expect(l.accountName(t.accountId), '신한카드');
+    expect(l.accountById(t.accountId)!.group, AccountGroup.card);
+
+    // 같은 카드는 같은 계좌로
+    await c.handleText('신한카드(1234)승인 홍*동 8,000원(일시불)12/07 18:00 교보문고', now: now);
+    expect(l.txns.map((t) => t.accountId).toSet().length, 1);
+  });
+
+  test('문자와 앱 알림으로 같은 결제가 두 번 와도 한 번만', () async {
+    final (l, c) = await setup();
+    await c.handleText(shinhan, now: now);
+    final r = await c.handleText('신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스', now: now);
+    expect(r.outcome, CaptureOutcome.duplicate);
+    expect(l.txns.length, 1);
+  });
+
+  test('승인 취소 문자는 원래 결제를 지워요', () async {
+    final (l, c) = await setup();
+    await c.handleText(shinhan, now: now);
+    final r = await c.handleText('[Web발신]\n신한카드(1234)승인취소 홍*동 12,500원 12/07 13:00 스타벅스', now: now);
+    expect(r.outcome, CaptureOutcome.cancelled);
+    expect(l.txns, isEmpty);
+  });
+
+  test('입금 알림 → 수입, 은행 계좌', () async {
+    final (l, c) = await setup();
+    await c.handleText('[카카오뱅크] 홍*동(1234) 12/07 09:00 입금 500,000원 김철수 잔액 1,234,000원', now: now);
+    final t = l.txns.single;
+    expect(t.type, TxType.income);
+    expect(l.accountById(t.accountId)!.group, AccountGroup.bank);
+    expect(l.accountName(t.accountId), '카카오뱅크');
+  });
+
+  test('전에 같은 가게에 붙인 분류를 따라가요', () async {
+    final (l, c) = await setup();
+    await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네꽃집', now: now);
+    final first = l.txns.single;
+    expect(first.category, '기타');
+    await l.saveTxn(first.copyWith(category: '경조사')); // 사용자가 고침
+    await c.handleText('신한카드(1234)승인 홍*동 25,000원(일시불)12/07 12:00 동네꽃집', now: now);
+    expect(l.txns.last.category, '경조사');
+  });
+
+  test('결제가 아닌 문자는 무시', () async {
+    final (l, c) = await setup();
+    final r = await c.handleText('[신한카드] 12월 결제예정금액은 812,300원입니다.', now: now);
+    expect(r.outcome, CaptureOutcome.ignored);
+    expect(l.txns, isEmpty);
+  });
+}

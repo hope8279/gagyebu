@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../capture/android_capture.dart';
+import '../capture/capture.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
 import 'assets_view.dart';
@@ -19,6 +21,39 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<AndroidCapture>().onResults = _showCaptured;
+  }
+
+  /// 결제 알림으로 자동 기록된 내역을 알려 줘요.
+  void _showCaptured(List<CaptureResult> rs) {
+    if (!mounted) return;
+    final added = rs.where((r) => r.outcome == CaptureOutcome.added).toList();
+    final cancelled = rs.length - added.length;
+    final first = rs.first.txn!;
+    final what = '${first.memo.isEmpty ? first.category : first.memo} ${won(first.amount)}원';
+    final msg = [
+      if (added.isNotEmpty) added.length == 1 ? '결제 알림으로 기록했어요: $what' : '결제 알림으로 ${added.length}건 기록했어요',
+      if (cancelled > 0) '취소된 결제 $cancelled건을 지웠어요',
+    ].join(' · ');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(msg),
+          action: added.length == 1
+              ? SnackBarAction(
+                  label: '고치기',
+                  onPressed: () => showEntrySheet(context, existing: added.single.txn),
+                )
+              : null,
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -194,7 +229,8 @@ class TxnTile extends StatelessWidget {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final isTr = t.type == TxType.transfer;
     final cat = isTr ? '이체' : t.category;
-    final sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
+    var sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
+    if (l.shared && t.author.isNotEmpty) sub = '$sub · ${t.author}';
     return InkWell(
       onTap: () => showEntrySheet(context, existing: t),
       child: Container(

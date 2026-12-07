@@ -4,17 +4,40 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'capture/android_capture.dart';
+import 'capture/capture.dart';
+import 'data/prefs_store.dart';
 import 'data/sqlite_store.dart';
 import 'data/store.dart';
 import 'state/ledger.dart';
+import 'sync/remote.dart';
+import 'sync/supabase_remote.dart';
+import 'sync/sync_service.dart';
 import 'ui/format.dart';
 import 'ui/home.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 휴대폰에서는 SQLite 에 저장. 웹(미리보기)에서는 메모리에만 둬요.
-  final LedgerStore store = kIsWeb ? MemoryStore() : SqliteStore();
-  runApp(GagyebuApp(ledger: Ledger(store)..load()));
+  // 휴대폰 앱은 SQLite, 웹 앱(아이폰 홈 화면 앱)은 브라우저 저장공간에 저장해요.
+  final LedgerStore store = kIsWeb ? PrefsStore() : SqliteStore();
+  final ledger = Ledger(store);
+  SyncRemote remote;
+  try {
+    remote = await createRemote();
+  } catch (_) {
+    remote = NoRemote();
+  }
+  final sync = SyncService(remote, ledger);
+  final capture = AndroidCapture(Capturer(ledger));
+  runApp(GagyebuApp(ledger: ledger, sync: sync, capture: capture));
+
+  await ledger.load(runRecurringNow: false);
+  await sync.init(); // 가족 가계부면 연결부터
+  await ledger.runRecurring(); // 그다음 반복 거래 (가족 폰과 겹치지 않게)
+  ledger.refresh();
+  await capture.init(); // Android: 꺼져 있는 동안 쌓인 결제 알림 처리
+  // 앱으로 돌아올 때마다: 결제 알림 처리 → 가족과 맞추기
+  AppLifecycleListener(onResume: () => capture.refresh().then((_) => sync.sync()));
 }
 
 ThemeData buildTheme(Brightness b) {
@@ -36,13 +59,21 @@ ThemeData buildTheme(Brightness b) {
 }
 
 class GagyebuApp extends StatelessWidget {
-  const GagyebuApp({super.key, required this.ledger});
+  GagyebuApp({super.key, required this.ledger, SyncService? sync, AndroidCapture? capture})
+    : sync = sync ?? SyncService(NoRemote(), ledger),
+      capture = capture ?? AndroidCapture(Capturer(ledger), supported: false);
   final Ledger ledger;
+  final SyncService sync;
+  final AndroidCapture capture;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider.value(
-      value: ledger,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: ledger),
+        ChangeNotifierProvider.value(value: sync),
+        ChangeNotifierProvider.value(value: capture),
+      ],
       child: MaterialApp(
         title: '나의 가계부',
         debugShowCheckedModeBanner: false,

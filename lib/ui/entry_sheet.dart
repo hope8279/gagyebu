@@ -1,6 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../capture/capture.dart';
+import '../capture/parser.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
 import 'format.dart';
@@ -77,6 +80,51 @@ class _EntryFormState extends State<EntryForm> {
     super.dispose();
   }
 
+  /// 카드 결제 문자를 붙여 넣으면 금액·가게·날짜·분류를 채워요.
+  Future<void> _fromMessage() async {
+    final messenger = ScaffoldMessenger.of(widget.hostContext);
+    final nav = Navigator.of(context);
+    final text = await showDialog<String>(context: context, builder: (_) => const _PasteDialog());
+    if (text == null || !mounted) return;
+    final p = parsePayment(text, now: DateTime.now());
+    if (p == null) {
+      setState(() => error = null);
+      messenger.showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text('결제 문자를 찾지 못했어요. 금액과 ‘승인’·‘결제’가 들어 있는지 확인해 주세요.'),
+        ),
+      );
+      return;
+    }
+    final cap = Capturer(l);
+    if (p.kind == PayKind.cancel) {
+      final r = await cap.handle(p);
+      nav.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            r.outcome == CaptureOutcome.cancelled
+                ? '취소된 결제(${r.txn!.memo} ${won(p.amount)}원)를 지웠어요.'
+                : '취소할 원래 결제를 찾지 못했어요.',
+          ),
+        ),
+      );
+      return;
+    }
+    final t = await cap.toTxn(p);
+    setState(() {
+      type = t.type;
+      date = t.date;
+      category = t.category;
+      account = t.accountId;
+      _amount.text = won(t.amount);
+      _memo.text = t.memo;
+      error = null;
+    });
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -110,6 +158,7 @@ class _EntryFormState extends State<EntryForm> {
       memo: _memo.text.trim(),
       createdAt: e?.createdAt,
       recurId: e?.recurId,
+      author: e?.author ?? l.author,
     );
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(widget.hostContext);
@@ -156,6 +205,16 @@ class _EntryFormState extends State<EntryForm> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.existing == null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: const Key('fromMessage'),
+                  onPressed: _fromMessage,
+                  icon: const Icon(Icons.sms_outlined, size: 18),
+                  label: const Text('결제 문자로 입력'),
+                ),
+              ),
             SegmentedButton<TxType>(
               segments: [for (final t in TxType.values) ButtonSegment(value: t, label: Text(t.label))],
               selected: {type},
@@ -303,4 +362,63 @@ class _EntryFormState extends State<EntryForm> {
       ),
     );
   }
+}
+
+class _PasteDialog extends StatefulWidget {
+  const _PasteDialog();
+
+  @override
+  State<_PasteDialog> createState() => _PasteDialogState();
+}
+
+class _PasteDialogState extends State<_PasteDialog> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('결제 문자로 입력'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('카드 결제 문자나 알림을 복사해서 붙여 넣으세요. 금액·가게·날짜를 채워 드려요.'),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('pasteField'),
+          controller: _c,
+          autofocus: true,
+          minLines: 4,
+          maxLines: 8,
+          decoration: const InputDecoration(hintText: '예: 신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스'),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () async {
+              try {
+                final d = await Clipboard.getData(Clipboard.kTextPlain);
+                if (d?.text != null) setState(() => _c.text = d!.text!);
+              } catch (_) {}
+            },
+            icon: const Icon(Icons.content_paste, size: 18),
+            label: const Text('복사한 내용 붙여넣기'),
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
+      FilledButton(
+        key: const Key('pasteOk'),
+        onPressed: () => Navigator.pop(context, _c.text),
+        child: const Text('채우기'),
+      ),
+    ],
+  );
 }

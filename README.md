@@ -1,81 +1,96 @@
 # 나의 가계부
 
-Android 와 iOS 에서 함께 쓰는 가계부 앱이에요. Flutter 로 만들었고, 기록은 휴대폰 안(SQLite)에만 저장돼서 가입이나 인터넷 없이 동작해요.
+가족이 함께 쓰는 가계부예요.
+- **Android**: 앱(APK). 카드 결제·입금 알림과 문자를 **자동으로 인식**해서 기록해요.
+- **iPhone**: 웹앱. Safari 에서 ‘홈 화면에 추가’하면 앱처럼 쓰고, Apple 개발자 등록($99)이나 재설치가 필요 없어요. 결제 문자를 **복사해 붙여 넣으면** 자동으로 칸이 채워져요.
+- 두 폰의 기록은 **한 가계부로 실시간 동기화**돼요 (무료 Supabase 서버).
 
 ## 기능
 
 | 탭 | 하는 일 |
 |---|---|
-| 일일 | 날짜별로 묶은 내역, 하루 수입·지출 합계, 검색, 밀어서 삭제(되돌리기 가능) |
-| 달력 | 날짜마다 수입·지출 표시, 날짜를 누르면 그날 내역 |
-| 통계 | 분류별 도넛 차트와 순위, 하루 평균, 지난달 같은 기간과 비교, 월 예산과 남은 기간 동안 하루 쓸 수 있는 금액 |
-| 자산 | 계좌별 잔액, 자산·부채·순자산, 계좌 추가·수정·삭제, 매월 반복 거래 목록, CSV 내보내기 |
+| 일일 | 날짜별 내역, 검색, 밀어서 삭제(되돌리기), 누가 적었는지 표시 |
+| 달력 | 날짜마다 수입·지출, 날짜를 누르면 그날 내역 |
+| 통계 | 분류별 도넛 차트, 하루 평균, 지난달 같은 기간 대비, 월 예산과 하루 쓸 수 있는 금액 |
+| 자산 | 가족 공유, 결제 알림 자동 인식(Android), 계좌별 잔액·순자산, 매월 반복 거래, CSV 내보내기 |
 
-- **+ 버튼**: 수입·지출·이체 입력. 금액에 쉼표가 자동으로 들어가요.
-- **매월 반복**: 월세·구독료·급여처럼 매달 같은 날 들어가는 거래는 입력할 때 ‘매월 반복’을 켜면 앱을 열 때마다 자동으로 기록돼요. 31일처럼 그 달에 없는 날짜는 말일에 들어가요.
-- 처음 실행하면 예시 데이터가 들어 있어요. 자산 탭의 ‘예시 지우고 새로 시작’으로 지울 수 있어요.
-- 다크 모드, 한국어 날짜 선택기를 지원해요.
+- **결제 알림 자동 인식 (Android)**: 신한·KB국민·롯데·우리·하나·NH농협 카드, 카카오뱅크·토스 알림. 같은 결제가 문자와 카드사 앱 알림으로 두 번 와도 한 번만 기록해요. ‘승인취소’ 문자가 오면 원래 결제를 지워요. 처음 보는 카드사면 계좌를 자동으로 만들고, 전에 같은 가게에 붙인 분류를 기억해요.
+- **결제 문자로 입력 (iPhone·Android)**: + → ‘결제 문자로 입력’ → 붙여넣기.
+- **매월 반복**: 월세·구독료·급여. 가족 폰 두 대에서 동시에 돌아도 한 번만 기록돼요.
+- **오프라인**: 인터넷이 없어도 기록되고, 연결되면 자동으로 올라가요. 같은 내역을 둘이 고치면 나중에 고친 쪽이 남아요.
 
-## 앱 파일 받기 (자동 빌드)
+---
 
-이 폴더를 GitHub 저장소에 올리면 `.github/workflows/build.yml` 이 자동으로 실행돼서
+## 처음 설정하기 (한 번만, 약 20분)
 
-1. 코드 검사(`flutter analyze`)와 테스트 13개를 돌리고
-2. **Android APK** (`gagyebu-android-apk`) 와
-3. **서명 안 된 iOS 빌드** (`gagyebu-ios-unsigned`) 를 만들어요.
+### 1. 동기화 서버 만들기 (Supabase, 무료)
+1. https://supabase.com 가입 → **New project** (이름: `gagyebu`, 지역: Seoul, 비밀번호는 아무거나 길게).
+2. 왼쪽 **SQL Editor** → New query → 이 저장소의 `supabase/schema.sql` 내용을 통째로 붙여 넣고 **Run**.
+3. **Authentication → Sign In / Providers → Email** 에서 **Confirm email 끄기** (가족끼리 쓰니 메일 인증 없이 바로 가입).
+4. **Project Settings → API Keys** 에서 두 가지를 복사해 둬요.
+   - Project URL (예: `https://abcd1234.supabase.co`)
+   - **Publishable key** (`sb_publishable_...`). 앱에 들어가는 공개용 키라 노출돼도 괜찮아요. 데이터는 가족만 읽을 수 있게 서버 규칙으로 막혀 있어요. **secret key 는 절대 넣지 마세요.**
 
-GitHub 저장소 → **Actions** 탭 → 가장 최근 실행 → 아래쪽 **Artifacts** 에서 받으면 돼요.
+> 무료 플랜은 1주일 동안 아무도 안 쓰면 프로젝트가 잠들어요. 대시보드에서 ‘Restore’ 를 누르면 다시 깨어나요 (기록은 그대로).
 
-### Android 폰에 설치
-APK 를 폰으로 옮겨 열면 설치돼요. 처음에는 ‘출처를 알 수 없는 앱 설치 허용’을 켜야 해요.
+### 2. GitHub 에 올리기 (자동 빌드·배포)
+1. GitHub 에서 새 저장소 만들기 (예: `gagyebu`). 무료 계정에서 GitHub Pages(아이폰 웹앱)를 쓰려면 **Public** 이어야 해요. 코드에 비밀 정보는 없어요.
+2. 이 폴더를 그 저장소에 올리기 (`main` 브랜치).
+3. 저장소 **Settings → Secrets and variables → Actions → New repository secret** 으로 두 개 추가:
+   `SUPABASE_URL`, `SUPABASE_KEY` (1-4 에서 복사한 값).
+4. **Settings → Pages → Source: GitHub Actions** 선택.
+5. **Actions** 탭에서 `build` 를 다시 실행(Re-run). 5~10분 뒤:
+   - Android APK: `https://github.com/<아이디>/<저장소>/releases/latest`
+   - 아이폰 웹앱: `https://<아이디>.github.io/<저장소>/`
 
-### iPhone 에 설치
-iPhone 은 Apple 서명이 있어야만 설치돼요. 방법은 둘 중 하나예요.
-- **Mac 이 있으면**: Xcode 로 `ios/Runner.xcworkspace` 를 열고 무료 Apple ID 로 서명해 내 iPhone 에 바로 설치 (7일마다 다시 설치 필요).
-- **Apple Developer Program (연 $99)**: 서명 인증서를 GitHub Secrets 에 넣으면 TestFlight 로 자동 배포하도록 워크플로를 바꿀 수 있어요.
+### 3. Android 폰에 설치 (나)
+1. 폰 브라우저로 Releases 주소를 열고 `gagyebu.apk` 를 눌러 받기 → 설치 (처음엔 ‘출처를 알 수 없는 앱 설치’ 허용).
+2. 앱 → **자산** 탭 → **결제 알림 자동 인식 → 켜기** → ‘나의 가계부’ 허용.
+   - 회색으로 막혀 있으면(Android 13 이상): **앱 정보 열기** → 오른쪽 위 **⋮** → **제한된 설정 허용** → 다시 켜기.
+3. **자산 → 가족과 같이 쓰기** → 계정 만들기 → 이름(예: 아빠) → **새 가족 가계부 만들기** → 나온 **초대 코드 6자리**를 가족에게 보내기.
+4. 업데이트: 같은 주소에서 새 APK 를 받아 덮어 설치하면 기록은 그대로예요.
 
-## 스토어에 올리려면
-- **앱 ID 바꾸기**: 지금은 `kr.gagyebu.gagyebu` 예요. 내 도메인이나 이름으로 바꾸세요 (Android: `android/app/build.gradle.kts` 의 `applicationId`, iOS: Xcode 의 Bundle Identifier).
-- **Google Play**: 업로드 키를 만들고 `flutter build appbundle` 로 만든 .aab 를 Play Console 에 올려요 (개발자 등록비 $25, 1회).
-- **App Store**: Apple Developer Program 가입 후 Xcode 나 TestFlight 로 올려요.
-- 두 스토어 모두 **개인정보처리방침 URL** 이 필요해요. 이 앱은 데이터를 밖으로 보내지 않으니 “기기 안에만 저장” 이라고 적으면 돼요.
+### 4. iPhone 에 설치 (가족)
+1. **Safari** 로 웹앱 주소 열기 (크롬 말고 Safari).
+2. 아래 **공유 버튼(□↑) → 홈 화면에 추가**. 이제 홈 화면 아이콘으로 열어요.
+3. 아이콘으로 연 앱에서 **자산 → 가족과 같이 쓰기** → 계정 만들기 → 이름(예: 엄마) → **초대 코드로 참여**.
+   - 홈 화면 앱과 Safari 는 저장공간이 따로라서, 꼭 **홈 화면 아이콘으로 연 앱에서** 로그인하세요.
+4. 결제 문자 기록: 메시지 앱에서 카드 문자를 길게 눌러 **복사** → 가계부 **+ → 결제 문자로 입력 → 복사한 내용 붙여넣기 → 채우기 → 저장**.
 
-## 직접 실행하기 (개발용)
+---
+
+## 알아 둘 점
+- 앱이 꺼져 있을 때 온 결제 알림은 Android 폰에 쌓였다가, **앱을 열면** 기록되고 가족에게 올라가요.
+- iPhone 은 iOS 정책상 어떤 앱도 문자를 자동으로 읽을 수 없어요. 그래서 붙여넣기로 대신해요.
+- 카드사 문자 형식은 흔히 오는 형식을 기준으로 맞췄어요. 인식이 안 되는 문자가 있으면 그 문자(이름·카드번호는 가려서)를 알려 주세요. `lib/capture/parser.dart` 와 `test/parser_test.dart` 에 추가하면 돼요.
+- 아이폰 알림(예산 초과, 반복 거래 날)은 아직 없어요. 다음 단계로 추가할 수 있어요.
+
+## 개발자용
 
 ```bash
 flutter pub get
-flutter test            # 테스트
-flutter run             # 연결된 폰이나 에뮬레이터에서 실행
-flutter build apk       # Android APK
+flutter test                       # 테스트 (계산·동기화·문자 인식·화면)
+flutter run --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...
+flutter build apk --release --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...
+flutter build web --release --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_KEY=...
 ```
 
-Flutter 3.50 이상이 필요해요.
+Flutter 3.50 이상. 서버 정보 없이 빌드하면 혼자 쓰는 가계부로 동작해요.
 
-## 코드 구조
-
+### 구조
 ```
 lib/
-  main.dart                 앱 시작, 테마(초록 #00A862), 한국어 설정
-  models/models.dart        거래·계좌·반복 거래·분류 정의
-  data/store.dart           저장소 인터페이스 + 메모리 저장소(테스트·웹용)
-  data/sqlite_store.dart    휴대폰 저장소 (SQLite)
-  data/sample.dart          처음 실행할 때 넣는 예시 데이터
-  state/ledger.dart         합계·잔액·통계 계산, 반복 거래, 내보내기
-  ui/home.dart              상단 초록 띠, 하단 탭, 거래 한 줄
-  ui/daily_view.dart        일일 탭
-  ui/calendar_view.dart     달력 탭
-  ui/stats_view.dart        통계 탭, 예산
-  ui/assets_view.dart       자산 탭, 계좌 편집
-  ui/entry_sheet.dart       내역 입력·수정 시트
-test/
-  ledger_test.dart          계산·반복·저장(SQLite) 테스트
-  app_test.dart             화면 동작 테스트 (입력, 탭 이동, 삭제·되돌리기)
+  main.dart                    시작 순서: 기록 읽기 → 가족 연결 → 반복 거래 → 결제 알림 처리
+  models/models.dart           거래·계좌·반복 거래·분류
+  data/sqlite_store.dart       Android 저장소 (SQLite)
+  data/prefs_store.dart        웹앱 저장소 (브라우저)
+  state/ledger.dart            합계·잔액·통계·반복 거래, 서버 기록 반영
+  sync/sync_service.dart       오프라인 대기열, 보내기·받기, 늦게 바꾼 쪽 우선
+  sync/supabase_remote.dart    Supabase 연결 (로그인, 가족, 실시간)
+  capture/parser.dart          카드·은행 알림 문구 읽기, 분류 짐작
+  capture/capture.dart         중복 방지, 승인취소 처리, 계좌 자동 생성
+  capture/android_capture.dart Android 알림 대기열 ↔ 앱
+  ui/…                         화면 (일일·달력·통계·자산·입력·가족)
+android/app/src/main/kotlin/…/PaymentListener.kt   알림 접근 서비스
+supabase/schema.sql            서버 테이블·접근 규칙·초대 코드 함수
 ```
-
-## 다음에 붙일 기능
-- 앱 잠금 (PIN·지문·Face ID)
-- 분류 직접 추가·편집
-- 백업/복원 파일, 엑셀(.xlsx) 내보내기
-- 홈 화면 위젯
-- 여러 기기 동기화·가족 공유 (Supabase 또는 Firebase)
-- Android 카드 결제 문자 자동 입력

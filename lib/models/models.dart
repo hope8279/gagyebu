@@ -43,6 +43,7 @@ class Txn {
     this.memo = '',
     int? createdAt,
     this.recurId,
+    this.author = '',
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -56,6 +57,9 @@ class Txn {
   final String memo;
   final int createdAt;
   final String? recurId;
+
+  /// 가족과 같이 쓸 때 누가 적었는지 (이름).
+  final String author;
 
   Txn copyWith({
     TxType? type,
@@ -76,6 +80,7 @@ class Txn {
     memo: memo ?? this.memo,
     createdAt: createdAt,
     recurId: recurId,
+    author: author,
   );
 
   Map<String, Object?> toMap() => {
@@ -89,6 +94,7 @@ class Txn {
     'memo': memo,
     'created': createdAt,
     'recur_id': recurId,
+    'author': author,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -102,6 +108,7 @@ class Txn {
     memo: (m['memo'] as String?) ?? '',
     createdAt: m['created'] as int?,
     recurId: m['recur_id'] as String?,
+    author: (m['author'] as String?) ?? '',
   );
 }
 

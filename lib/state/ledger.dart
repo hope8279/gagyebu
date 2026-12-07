@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show Color;
 import '../data/sample.dart';
 import '../data/store.dart';
 import '../models/models.dart';
+import '../sync/remote.dart';
 
 class CategorySum {
   CategorySum(this.name, this.amount, this.color);
@@ -29,6 +30,20 @@ class Ledger extends ChangeNotifier {
   bool hasSample = false;
   bool ready = false;
 
+  /// 로컬에서 기록이 바뀔 때마다 불려요 (동기화가 보낼 목록에 넣음). kind: txn, account, recurring, setting
+  void Function(String kind, String id)? onLocalChange;
+
+  /// 가족과 같이 쓰는 중이면 내 이름 (새 내역에 기록돼요).
+  String author = '';
+
+  /// 가족 가계부에 들어가 있는지.
+  bool shared = false;
+
+  void _touch(String kind, String id) => onLocalChange?.call(kind, id);
+
+  /// 동기화 상태가 바뀌었을 때 화면을 다시 그리게 해요.
+  void refresh() => notifyListeners();
+
   late DateTime month; // 보고 있는 달의 1일
   late DateTime selectedDay;
 
@@ -36,7 +51,7 @@ class Ledger extends ChangeNotifier {
 
   String newId() => '${_clock().microsecondsSinceEpoch.toRadixString(36)}${_rand.nextInt(1 << 30).toRadixString(36)}';
 
-  Future<void> load() async {
+  Future<void> load({bool runRecurringNow = true}) async {
     await store.open();
     final firstRun = await store.getSetting('initialized') == null;
     if (firstRun) {
@@ -51,7 +66,7 @@ class Ledger extends ChangeNotifier {
     hasSample = await store.getSetting('sample') == '1';
     month = DateTime(today.year, today.month);
     selectedDay = today;
-    await runRecurring();
+    if (runRecurringNow) await runRecurring();
     _sort();
     ready = true;
     notifyListeners();
@@ -165,6 +180,16 @@ class Ledger extends ChangeNotifier {
     return '삭제된 계좌';
   }
 
+  Txn? txnById(String id) => _find(txns, (t) => t.id == id);
+  Account? accountById(String id) => _find(accounts, (a) => a.id == id);
+  Recurring? recurringById(String id) => _find(recurring, (r) => r.id == id);
+  static T? _find<T>(List<T> l, bool Function(T) f) {
+    for (final x in l) {
+      if (f(x)) return x;
+    }
+    return null;
+  }
+
   bool accountInUse(String id) =>
       txns.any((t) => t.accountId == id || t.toAccountId == id) ||
       recurring.any((r) => r.accountId == id || r.toAccountId == id);
@@ -179,6 +204,7 @@ class Ledger extends ChangeNotifier {
     }
     _sort();
     await store.saveTxn(t);
+    _touch('txn', t.id);
     month = DateTime(t.date.year, t.date.month);
     selectedDay = t.date;
     notifyListeners();
@@ -190,6 +216,7 @@ class Ledger extends ChangeNotifier {
     if (i < 0) return null;
     final t = txns.removeAt(i);
     await store.deleteTxn(id);
+    _touch('txn', id);
     notifyListeners();
     return t;
   }
@@ -198,6 +225,7 @@ class Ledger extends ChangeNotifier {
     txns.add(t);
     _sort();
     await store.saveTxn(t);
+    _touch('txn', t.id);
     notifyListeners();
   }
 
@@ -217,6 +245,7 @@ class Ledger extends ChangeNotifier {
     );
     recurring.add(r);
     await store.saveRecurring(r);
+    _touch('recurring', r.id);
     await runRecurring();
     notifyListeners();
   }
@@ -224,6 +253,7 @@ class Ledger extends ChangeNotifier {
   Future<void> deleteRecurring(String id) async {
     recurring.removeWhere((r) => r.id == id);
     await store.deleteRecurring(id);
+    _touch('recurring', id);
     notifyListeners();
   }
 
@@ -234,8 +264,14 @@ class Ledger extends ChangeNotifier {
       var r = recurring[i];
       var guard = 0;
       while (!r.next.isAfter(today) && guard++ < 120) {
+        // 같은 반복·같은 날짜는 어느 기기에서 만들어도 같은 id → 가족 기기끼리 겹치지 않아요.
+        final id = '${r.id}-${dateKey(r.next)}';
+        if (txnById(id) != null) {
+          r = r.withNext(clampedDay(r.next.year, r.next.month + 1, r.day));
+          continue;
+        }
         final t = Txn(
-          id: newId(),
+          id: id,
           type: r.type,
           date: r.next,
           amount: r.amount,
@@ -247,12 +283,14 @@ class Ledger extends ChangeNotifier {
         );
         txns.add(t);
         await store.saveTxn(t);
+        _touch('txn', t.id);
         made++;
         r = r.withNext(clampedDay(r.next.year, r.next.month + 1, r.day));
       }
       if (!identical(r, recurring[i])) {
         recurring[i] = r;
         await store.saveRecurring(r);
+        _touch('recurring', r.id);
       }
     }
     if (made > 0) _sort();
@@ -268,6 +306,7 @@ class Ledger extends ChangeNotifier {
       accounts.add(a);
     }
     await store.saveAccount(a);
+    _touch('account', a.id);
     notifyListeners();
   }
 
@@ -283,6 +322,7 @@ class Ledger extends ChangeNotifier {
     if (accountInUse(id)) return false;
     accounts.removeWhere((a) => a.id == id);
     await store.deleteAccount(id);
+    _touch('account', id);
     notifyListeners();
     return true;
   }
@@ -291,7 +331,85 @@ class Ledger extends ChangeNotifier {
   Future<void> setBudget(int v) async {
     budget = v;
     await store.setSetting('budget', '$v');
+    _touch('setting', 'budget');
     notifyListeners();
+  }
+
+  // ---------- 동기화 ----------
+  /// 이 기기의 기록을 서버 형식으로 (지워졌으면 null).
+  Map<String, Object?>? localData(String kind, String id) => switch (kind) {
+    'txn' => txnById(id)?.toMap(),
+    'account' => accountById(id)?.toMap(),
+    'recurring' => recurringById(id)?.toMap(),
+    'setting' when id == 'budget' => {'value': '$budget'},
+    _ => null,
+  };
+
+  /// 지금 가진 모든 기록의 (kind, id) 목록. 새 가족 가계부에 처음 올릴 때 써요.
+  List<(String, String)> allKeys() => [
+    for (final a in accounts) ('account', a.id),
+    for (final t in txns) ('txn', t.id),
+    for (final r in recurring) ('recurring', r.id),
+    ('setting', 'budget'),
+  ];
+
+  /// 서버에서 받은 기록을 반영해요. 여기서 바뀐 건 다시 서버로 보내지 않아요.
+  Future<void> applyRemote(List<RemoteRecord> rows) async {
+    if (rows.isEmpty) return;
+    for (final r in rows) {
+      final data = r.data;
+      switch (r.kind) {
+        case 'txn':
+          txns.removeWhere((t) => t.id == r.id);
+          if (r.deleted || data == null) {
+            await store.deleteTxn(r.id);
+          } else {
+            final t = Txn.fromMap(data);
+            txns.add(t);
+            await store.saveTxn(t);
+          }
+        case 'account':
+          final i = accounts.indexWhere((a) => a.id == r.id);
+          if (r.deleted || data == null) {
+            if (i >= 0) accounts.removeAt(i);
+            await store.deleteAccount(r.id);
+          } else {
+            final a = Account.fromMap(data);
+            if (i >= 0) {
+              accounts[i] = a;
+            } else {
+              accounts.add(a);
+            }
+            await store.saveAccount(a);
+          }
+        case 'recurring':
+          recurring.removeWhere((x) => x.id == r.id);
+          if (r.deleted || data == null) {
+            await store.deleteRecurring(r.id);
+          } else {
+            final x = Recurring.fromMap(data);
+            recurring.add(x);
+            await store.saveRecurring(x);
+          }
+        case 'setting':
+          if (r.id == 'budget' && data != null) {
+            budget = int.tryParse('${data['value']}') ?? budget;
+            await store.setSetting('budget', '$budget');
+          }
+      }
+    }
+    accounts.sort((a, b) => a.sort.compareTo(b.sort));
+    _sort();
+    notifyListeners();
+  }
+
+  /// 가족 가계부에 참여할 때: 이 기기의 기록을 비우고 서버 것을 받을 준비.
+  Future<void> wipeForJoin() async {
+    await store.replaceAll(txns: [], accounts: [], recurring: []);
+    await store.setSetting('sample', '0');
+    budget = 0;
+    await store.setSetting('budget', '0');
+    await _reload(sample: false);
   }
 
   Future<void> _fillSample() async {
