@@ -74,4 +74,49 @@ void main() {
     expect(r.outcome, CaptureOutcome.ignored);
     expect(l.txns, isEmpty);
   });
+
+  test('자동 기록은 원래 알림을 남기고 ‘확인 전’ 으로 둬요', () async {
+    final (l, c) = await setup();
+    await c.handleText(shinhan, now: now);
+    final t = l.txns.single;
+    expect(t.raw, '신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원'); // [Web발신] 은 빼고
+    expect(t.checked, isFalse);
+    expect(l.toReview.single.id, t.id);
+    await l.saveTxn(t.copyWith(checked: true));
+    expect(l.toReview, isEmpty);
+    expect(l.txns.single.raw, isNotEmpty); // 확인해도 원문은 남아요
+  });
+
+  test('보낸 앱으로 카드 계좌를 찾아요 (문자에 카드사 이름이 없을 때)', () async {
+    final (l, c) = await setup();
+    await c.handleText(
+      '(결제) 3,000원\n동네우체국 / 신용(일시불,1*2*) / 12.09 07:50 / 누적이용금액 987,654원',
+      now: DateTime(2026, 12, 9, 8),
+      app: '하나Pay com.hanaskcard.paycla',
+    );
+    final t = l.txns.single;
+    expect(t.memo, '동네우체국');
+    expect(l.accountName(t.accountId), '하나카드');
+  });
+
+  test('가족 가계부: 확인할 목록엔 내 폰이 기록한 것만', () async {
+    final (l, c) = await setup();
+    l.shared = true;
+    l.author = '아빠';
+    await c.handleText(shinhan, now: now);
+    final mine = l.txns.single;
+    await l.saveTxn(
+      Txn(
+        id: 'mom1',
+        type: TxType.expense,
+        date: now,
+        amount: 100,
+        accountId: mine.accountId,
+        author: '엄마',
+        raw: 'x',
+        checked: false,
+      ),
+    );
+    expect(l.toReview.map((t) => t.id), [mine.id]);
+  });
 }

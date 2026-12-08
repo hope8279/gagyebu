@@ -137,4 +137,28 @@ void main() {
     expect(l2.accounts.map((a) => a.name), ['현금', '급여 통장', '신용카드', '적금']);
     await store.close();
   });
+
+  test('SQLite: 받은 알림 원문과 확인 여부도 저장돼요', () async {
+    sqfliteFfiInit();
+    final store = SqliteStore(fileName: inMemoryDatabasePath, factory: databaseFactoryFfi);
+    final l = Ledger(store, clock: () => now);
+    await l.load();
+    await l.clearAll();
+    await l.saveTxn(
+      Txn(id: 'a', type: TxType.expense, date: now, amount: 3000, accountId: 'x', raw: '원문', checked: false),
+    );
+    final l2 = Ledger(store, clock: () => now);
+    await l2.load();
+    expect(l2.txns.single.raw, '원문');
+    expect(l2.txns.single.checked, isFalse);
+    // 서버(JSON)로 오가도 그대로
+    final back = Txn.fromMap(l2.txns.single.toMap());
+    expect((back.raw, back.checked), ('원문', false));
+    // 예전 기록(필드 없음)은 확인된 것으로
+    final old = Map<String, Object?>.of(back.toMap())
+      ..remove('raw')
+      ..remove('checked');
+    expect(Txn.fromMap(old).checked, isTrue);
+    await store.close();
+  });
 }

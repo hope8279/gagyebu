@@ -25,10 +25,20 @@ Future<void> showEntrySheet(BuildContext context, {Txn? existing, DateTime? date
   );
 }
 
+/// ‘자동 기록 확인’ 화면에서 한 건씩 넘길 때.
+class ReviewStep {
+  const ReviewStep({required this.remaining, required this.onNext});
+
+  /// 이것까지 포함해 남은 개수.
+  final int remaining;
+  final VoidCallback onNext;
+}
+
 class EntryForm extends StatefulWidget {
-  const EntryForm({super.key, this.existing, this.date, required this.hostContext});
+  const EntryForm({super.key, this.existing, this.date, required this.hostContext, this.review});
   final Txn? existing;
   final DateTime? date;
+  final ReviewStep? review;
 
   /// 시트가 닫힌 뒤 되돌리기 알림을 띄울 화면.
   final BuildContext hostContext;
@@ -46,6 +56,9 @@ class _EntryFormState extends State<EntryForm> {
   String? toAccount;
   bool repeat = false;
   String? error;
+
+  /// 결제 문자·알림 원문 (있으면 아래에 보여 줘요).
+  String raw = '';
   final _amount = TextEditingController();
   final _memo = TextEditingController();
 
@@ -63,6 +76,7 @@ class _EntryFormState extends State<EntryForm> {
     if (e != null) {
       _amount.text = won(e.amount);
       _memo.text = e.memo;
+      raw = e.raw;
     }
   }
 
@@ -121,6 +135,7 @@ class _EntryFormState extends State<EntryForm> {
       account = t.accountId;
       _amount.text = won(t.amount);
       _memo.text = t.memo;
+      raw = t.raw;
       error = null;
     });
   }
@@ -159,7 +174,14 @@ class _EntryFormState extends State<EntryForm> {
       createdAt: e?.createdAt,
       recurId: e?.recurId,
       author: e?.author ?? l.author,
+      raw: raw,
     );
+    final review = widget.review;
+    if (review != null) {
+      await l.saveTxn(t);
+      review.onNext();
+      return;
+    }
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(widget.hostContext);
     if (repeat && e == null) {
@@ -178,6 +200,47 @@ class _EntryFormState extends State<EntryForm> {
           content: Text(e != null ? '수정했어요.' : (repeat ? '매월 ${date.day}일에 반복해서 기록할게요.' : '저장했어요.')),
         ),
       );
+  }
+
+  /// 자동 기록 확인: 삭제 / 건너뛰기 / 확인(남은 개수)
+  Widget _reviewButtons() {
+    final r = widget.review!;
+    const h = Size(0, 52);
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const Key('reviewDelete'),
+            style: OutlinedButton.styleFrom(foregroundColor: AppColors.expense(context), minimumSize: h),
+            onPressed: () async {
+              await l.deleteTxn(widget.existing!.id);
+              r.onNext();
+            },
+            icon: const Icon(Icons.delete_outline, size: 20),
+            label: const Text('삭제'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            key: const Key('reviewSkip'),
+            style: OutlinedButton.styleFrom(minimumSize: h),
+            onPressed: r.onNext,
+            icon: const Icon(Icons.redo, size: 20),
+            label: const Text('건너뛰기'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: FilledButton(
+            key: const Key('reviewOk'),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.band(context), minimumSize: h),
+            onPressed: _save,
+            child: Text('확인 (${r.remaining})', style: const TextStyle(fontSize: 16)),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -323,6 +386,7 @@ class _EntryFormState extends State<EntryForm> {
                 ),
               ),
             ),
+            if (raw.isNotEmpty) RawMessage(raw),
             if (widget.existing == null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -332,33 +396,67 @@ class _EntryFormState extends State<EntryForm> {
                 subtitle: Text('매월 ${date.day}일에 자동으로 기록해요 (월세, 구독료, 급여 등)'),
               ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                if (widget.existing != null)
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: AppColors.expense(context)),
-                    onPressed: () {
-                      Navigator.pop(context);
-                      deleteWithUndo(widget.hostContext, widget.existing!);
-                    },
-                    child: const Text('삭제'),
+            if (widget.review != null)
+              _reviewButtons()
+            else
+              Row(
+                children: [
+                  if (widget.existing != null)
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: AppColors.expense(context)),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        deleteWithUndo(widget.hostContext, widget.existing!);
+                      },
+                      child: const Text('삭제'),
+                    ),
+                  const Spacer(),
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    key: const Key('save'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.band(context),
+                      minimumSize: const Size(120, 48),
+                    ),
+                    onPressed: _save,
+                    child: const Text('저장', style: TextStyle(fontSize: 16)),
                   ),
-                const Spacer(),
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
-                const SizedBox(width: 8),
-                FilledButton(
-                  key: const Key('save'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.band(context),
-                    minimumSize: const Size(120, 48),
-                  ),
-                  onPressed: _save,
-                  child: const Text('저장', style: TextStyle(fontSize: 16)),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 받은 결제 문자·알림 원문.
+class RawMessage extends StatelessWidget {
+  const RawMessage(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('rawMessage'),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.sms_outlined, size: 16, color: cs.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Text('받은 결제 알림', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SelectableText(text, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14, height: 1.4)),
+        ],
       ),
     );
   }

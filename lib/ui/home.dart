@@ -10,6 +10,7 @@ import 'calendar_view.dart';
 import 'daily_view.dart';
 import 'entry_sheet.dart';
 import 'format.dart';
+import 'review_screen.dart';
 import 'stats_view.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -62,12 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(msg),
-          action: added.length == 1
-              ? SnackBarAction(
-                  label: '고치기',
-                  onPressed: () => showEntrySheet(context, existing: added.single.txn),
-                )
-              : null,
+          action: added.isEmpty ? null : SnackBarAction(label: '확인하기', onPressed: () => openReview(context)),
         ),
       );
   }
@@ -88,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           if (tab < 3) const MonthHeader() else const AssetsHeader(),
+          if (tab < 3 && ledger.toReview.isNotEmpty) ReviewBanner(count: ledger.toReview.length),
           Expanded(child: body),
         ],
       ),
@@ -110,6 +107,40 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: '통계'),
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: '자산'),
         ],
+      ),
+    );
+  }
+}
+
+/// ‘결제 알림으로 기록한 n건 확인하기’ 줄.
+class ReviewBanner extends StatelessWidget {
+  const ReviewBanner({super.key, required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.secondaryContainer,
+      child: InkWell(
+        key: const Key('reviewBanner'),
+        onTap: () => openReview(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Icon(Icons.sms_outlined, size: 20, color: cs.onSecondaryContainer),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '결제 알림으로 기록한 $count건 확인하기',
+                  style: TextStyle(color: cs.onSecondaryContainer, fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Icon(Icons.chevron_right, color: cs.onSecondaryContainer),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -291,6 +322,15 @@ class TxnTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (t.raw.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.sms_outlined,
+                          size: 14,
+                          color: t.checked ? muted : AppColors.band(context),
+                          semanticLabel: t.checked ? '결제 알림' : '확인 전 자동 기록',
+                        ),
+                      ],
                       if (t.recurId != null) ...[
                         const SizedBox(width: 4),
                         Icon(Icons.repeat, size: 14, color: muted, semanticLabel: '반복'),

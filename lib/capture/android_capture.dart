@@ -59,7 +59,8 @@ class AndroidCapture extends ChangeNotifier {
       final s = await _ch.invokeMethod<String>('drain') ?? '[]';
       for (final o in (jsonDecode(s) as List).cast<Map>()) {
         final time = DateTime.fromMillisecondsSinceEpoch((o['time'] as num).toInt());
-        final r = await capturer.handleText(o['text'] as String, now: time);
+        final app = '${o['app'] ?? ''} ${o['pkg'] ?? ''}'.trim();
+        final r = await capturer.handleText(o['text'] as String, now: time, app: app);
         if (r.outcome == CaptureOutcome.added || r.outcome == CaptureOutcome.cancelled) results.add(r);
       }
     } catch (_) {

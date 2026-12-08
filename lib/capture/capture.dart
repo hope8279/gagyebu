@@ -38,8 +38,8 @@ class Capturer {
     await ledger.store.setSetting('capture.seen', jsonEncode(seen));
   }
 
-  Future<CaptureResult> handleText(String text, {DateTime? now}) async {
-    final p = parsePayment(text, now: now ?? DateTime.now());
+  Future<CaptureResult> handleText(String text, {DateTime? now, String app = ''}) async {
+    final p = parsePayment(text, now: now ?? DateTime.now(), app: app);
     if (p == null) return CaptureResult(CaptureOutcome.ignored);
     return handle(p);
   }
@@ -56,7 +56,7 @@ class Capturer {
       return CaptureResult(CaptureOutcome.cancelled, orig);
     }
 
-    final t = await toTxn(p);
+    final t = await toTxn(p, checked: false);
     await ledger.saveTxn(t);
     return CaptureResult(CaptureOutcome.added, t);
   }
@@ -76,7 +76,8 @@ class Capturer {
   }
 
   /// 결제 → 내역 (저장은 안 해요). 붙여넣기 화면에서 미리 채울 때도 써요.
-  Future<Txn> toTxn(ParsedPayment p) async {
+  /// 자동 기록은 [checked] 를 false 로 둬서 나중에 ‘자동 기록 확인’에서 볼 수 있어요.
+  Future<Txn> toTxn(ParsedPayment p, {bool checked = true}) async {
     final accountId = await accountFor(p);
     String? history;
     if (p.merchant.isNotEmpty) {
@@ -93,6 +94,7 @@ class Capturer {
       accountId: accountId,
       category: guessCategory(p.merchant, p.kind, history: history),
       author: ledger.author,
+      checked: checked,
     );
   }
 

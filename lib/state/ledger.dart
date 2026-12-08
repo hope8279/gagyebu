@@ -105,6 +105,13 @@ class Ledger extends ChangeNotifier {
   int get monthIncome => total(txnsIn(month), TxType.income);
   int get monthExpense => total(txnsIn(month), TxType.expense);
 
+  /// 결제 알림으로 자동 기록됐지만 아직 확인 안 한 내역 (오래된 것부터).
+  /// 가족 가계부면 내 폰이 기록한 것만 (가족 것은 가족이 확인해요).
+  List<Txn> get toReview => [
+    for (final t in txns)
+      if (!t.checked && (!shared || t.author == author)) t,
+  ]..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.createdAt.compareTo(b.createdAt));
+
   /// 날짜별로 묶은 이 달의 기록 (최근 날짜가 위, 같은 날 안에서는 최근 입력이 위).
   List<MapEntry<DateTime, List<Txn>>> monthByDay({String query = ''}) {
     final q = query.trim().toLowerCase();

@@ -49,9 +49,10 @@ class PaymentListener : NotificationListenerService() {
             }
         }
 
+        val app = appName(sbn.packageName)
         var added = false
         for ((text, time) in items) {
-            if (looksLikePayment(text) && CaptureQueue.add(this, text, time, sbn.packageName)) added = true
+            if (looksLikePayment(text) && CaptureQueue.add(this, text, time, sbn.packageName, app)) added = true
         }
         if (!added) return
         if (CaptureQueue.onNew != null) {
@@ -60,6 +61,11 @@ class PaymentListener : NotificationListenerService() {
             BackgroundRunner.start(applicationContext)  // 꺼져 있으면 백그라운드에서
         }
     }
+
+    /** 알림을 보낸 앱 이름 (예: 하나Pay). 문자에 카드사 이름이 없을 때 써요. */
+    private fun appName(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) { "" }
 
     companion object {
         private val amount = Regex("""\d[\d,]*\s*원""")
@@ -92,14 +98,14 @@ object CaptureQueue {
      * (묶인 문자 알림은 새 문자가 올 때마다 예전 문자까지 다시 보내기 때문).
      */
     @Synchronized
-    fun add(context: Context, text: String, time: Long, pkg: String): Boolean {
+    fun add(context: Context, text: String, time: Long, pkg: String, app: String = ""): Boolean {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = try { JSONArray(prefs.getString(SEEN, "[]")) } catch (e: Exception) { JSONArray() }
         val h = "${text.hashCode()}:${text.length}"
         for (i in 0 until seen.length()) if (seen.optString(i) == h) return false
         seen.put(h)
         val arr = try { JSONArray(prefs.getString(KEY, "[]")) } catch (e: Exception) { JSONArray() }
-        arr.put(JSONObject().put("text", text).put("time", time).put("pkg", pkg))
+        arr.put(JSONObject().put("text", text).put("time", time).put("pkg", pkg).put("app", app))
         prefs.edit()
             .putString(KEY, tail(arr, MAX).toString())
             .putString(SEEN, tail(seen, MAX_SEEN).toString())

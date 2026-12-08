@@ -149,4 +149,37 @@ void main() {
     final b = p('[Web발신]\n신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 스타벅스 누적1,234,567원');
     expect(a.dedupeKey, b.dedupeKey);
   });
+
+  test('하나카드 앱 알림: 금액은 제목에, 가게는 / 로 나뉜 본문 맨 앞에', () {
+    final now = DateTime(2026, 12, 9, 8);
+    for (final (text, app) in [
+      ('(결제) 3,000원\n동네우체국 / 신용(일시불,1*2*) / 12.09 07:50 / 누적이용금액 987,654원', 'com.hanaskcard.paycla'),
+      ('동네우체국 / 신용(일시불,1*2*) / 12.09 07:50 / 누적이용금액 987,654원 (결제) 3,000원', '하나Pay'),
+    ]) {
+      final x = parsePayment(text, now: now, app: app)!;
+      expect(x.amount, 3000, reason: text); // 누적 987,654원이 아니라
+      expect(x.merchant, '동네우체국', reason: text); // ‘/’ 가 아니라
+      expect(x.time, DateTime(2026, 12, 9, 7, 50));
+      expect(x.source, '하나카드'); // 문자엔 없지만 보낸 앱으로
+      expect(x.cardDigits, '1*2*');
+    }
+  });
+
+  test('보낸 앱 이름·패키지로 카드사 알아내기', () {
+    expect(sourceFromApp('신한 SOL페이'), '신한카드');
+    expect(sourceFromApp('com.kbcard.cxh.appcard'), 'KB국민카드');
+    expect(sourceFromApp('com.kakaobank.channel'), '카카오뱅크');
+    expect(sourceFromApp('viva.republica.toss'), '토스');
+    expect(sourceFromApp('com.google.android.apps.messaging'), '');
+    // 문자에 카드사가 있으면 그게 먼저
+    expect(
+      parsePayment('신한카드(1234)승인 12,500원 12/07 12:34 스타벅스', now: DateTime(2026, 12, 9), app: '하나Pay')!.source,
+      '신한카드',
+    );
+  });
+
+  test('글자 없는 조각은 가게 이름이 아니에요', () {
+    final x = parsePayment('국민카드 승인 5,000원 12/09 09:00 /', now: DateTime(2026, 12, 9, 10))!;
+    expect(x.merchant, isNot('/'));
+  });
 }

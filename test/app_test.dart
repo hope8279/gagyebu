@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gagyebu/data/store.dart';
 import 'package:gagyebu/main.dart';
+import 'package:gagyebu/models/models.dart';
 import 'package:gagyebu/state/ledger.dart';
 import 'package:gagyebu/sync/sync_service.dart';
+import 'package:gagyebu/ui/review_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fakes.dart';
@@ -117,11 +119,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('45,000'), findsOneWidget);
     expect(find.text('교촌치킨 역삼점'), findsOneWidget);
+    expect(find.byKey(const Key('rawMessage')), findsOneWidget); // 붙여 넣은 문자도 보여요
+    await tester.ensureVisible(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save')));
     await tester.pumpAndSettle();
     final t = l.txns.single;
     expect(t.category, '식비');
     expect(l.accountName(t.accountId), 'KB국민카드');
     expect(t.date, DateTime(2026, 12, 6));
+    expect(t.raw, contains('교촌치킨'));
+    expect(t.checked, isTrue); // 직접 넣은 건 확인할 필요 없어요
+  });
+
+  testWidgets('자동 기록 확인: 원문을 보며 확인·건너뛰기·삭제', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    final acc = l.accounts.first.id;
+    Txn auto(String id, String memo, int amount) => Txn(
+      id: id,
+      type: TxType.expense,
+      date: now,
+      amount: amount,
+      accountId: acc,
+      memo: memo,
+      raw: '하나카드 $memo $amount원 승인',
+      checked: false,
+    );
+    await l.saveTxn(auto('a', '동네우체국', 3000));
+    await l.saveTxn(auto('b', '스타벅스', 4500));
+    await l.saveTxn(auto('c', '광고문자', 100));
+    await tester.pumpAndSettle();
+
+    expect(find.text('결제 알림으로 기록한 3건 확인하기'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reviewBanner')));
+    await tester.pumpAndSettle();
+
+    // 1) 받은 알림 원문이 보이고, 확인 (3)
+    expect(find.text('하나카드 동네우체국 3000원 승인'), findsOneWidget);
+    expect(find.text('확인 (3)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reviewOk')));
+    await tester.pumpAndSettle();
+    // 2) 건너뛰기
+    expect(find.text('하나카드 스타벅스 4500원 승인'), findsOneWidget);
+    expect(find.text('확인 (2)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reviewSkip')));
+    await tester.pumpAndSettle();
+    // 3) 삭제
+    await tester.tap(find.byKey(const Key('reviewDelete')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReviewScreen), findsNothing);
+    expect(find.text('건너뛴 1건은 나중에 다시 확인할 수 있어요.'), findsOneWidget);
+    expect(l.txnById('a')!.checked, isTrue);
+    expect(l.txnById('b')!.checked, isFalse);
+    expect(l.txnById('c'), isNull);
+    expect(find.text('결제 알림으로 기록한 1건 확인하기'), findsOneWidget);
+
+    // 목록에서 눌러 고칠 때도 원문이 보여요
+    await tester.tap(find.text('스타벅스'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rawMessage')), findsOneWidget);
   });
 }

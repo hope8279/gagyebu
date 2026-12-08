@@ -72,7 +72,10 @@ const _notAmountBefore = ['누적', '잔액', '한도', '잔여', '포인트', '
 const _noise = ['[Web발신]', '[web발신]', '(광고)'];
 
 /// 문자·알림 한 건을 읽어요. 결제나 입출금이 아니면 null.
-ParsedPayment? parsePayment(String text, {required DateTime now}) {
+///
+/// [app] 은 알림을 보낸 앱 이름이나 패키지 (예: ‘하나Pay’, com.hanaskcard...).
+/// 문자 안에 카드사 이름이 없을 때 어느 카드인지 알아내는 데 써요.
+ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''}) {
   var t = text;
   for (final n in _noise) {
     t = t.replaceAll(n, ' ');
@@ -97,7 +100,9 @@ ParsedPayment? parsePayment(String text, {required DateTime now}) {
   // 금액
   int? amount;
   for (final m in _amountRe.allMatches(t)) {
-    final before = t.substring(m.start < 6 ? 0 : m.start - 6, m.start);
+    var before = t.substring(m.start < 12 ? 0 : m.start - 12, m.start);
+    final sep = before.lastIndexOf(RegExp(r'[/|｜\n]'));
+    if (sep >= 0) before = before.substring(sep + 1);
     if (_notAmountBefore.any(before.contains)) continue;
     amount = int.tryParse(m.group(1)!.replaceAll(',', ''));
     if (amount != null && amount > 0) break;
@@ -125,6 +130,8 @@ ParsedPayment? parsePayment(String text, {required DateTime now}) {
       break;
     }
   }
+
+  if (source.isEmpty && app.isNotEmpty) source = sourceFromApp(app);
 
   String? digits;
   final dm = _digitsRe.firstMatch(t);
@@ -154,6 +161,19 @@ String _merchant(String t, RegExpMatch? tm) {
   final bar = RegExp(r'[|｜]\s*([^|｜\n]+)$')
       .firstMatch(t.split('\n').firstWhere((l) => l.contains('|') || l.contains('｜'), orElse: () => ''));
   if (bar != null) pick = bar.group(1);
+  // 1-2) ‘가게 / 신용(일시불) / 12.09 07:50 / 누적…’ 처럼 / 로 나뉜 알림
+  if (pick == null) {
+    for (final line in t.split('\n')) {
+      if (!line.contains('/') || line.split('/').length < 3) continue;
+      for (final part in line.split('/')) {
+        final c = _clean(part);
+        if (c.isEmpty || _amountRe.hasMatch(part) || _timeRe.hasMatch(part) || _isCardInfo(part)) continue;
+        pick = c;
+        break;
+      }
+      if (pick != null) break;
+    }
+  }
   // 2) 시각 바로 뒤 (카드사 문자 대부분)
   if (pick == null && tm != null) {
     final rest = t.substring(tm.end);
@@ -187,6 +207,10 @@ String _merchant(String t, RegExpMatch? tm) {
   return _clean(pick ?? '');
 }
 
+/// ‘신용(일시불,1*2*)’, ‘체크’, ‘하나카드’ 같은 카드 정보 조각.
+bool _isCardInfo(String s) =>
+    RegExp(r'신용|체크|일시불|할부|개월|\*|승인|결제|누적|잔액').hasMatch(s) || RegExp(r'(카드|뱅크|은행|페이|Pay)\s*$').hasMatch(s.trim());
+
 bool _looksLikeHeader(String l) => RegExp(r'카드|뱅크|은행|승인|결제|님$|\*').hasMatch(l) || _timeRe.hasMatch(l);
 
 String _clean(String s) {
@@ -201,8 +225,47 @@ String _clean(String s) {
       .replaceAll(RegExp(r'\s*(결제|승인|사용)\s*$'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
+  c = c
+      .replaceAll(RegExp(r'\((결제|승인|사용|출금|입금)\)'), ' ')
+      .replaceAll(RegExp(r'^[\s/|｜·:,\-\]\[()]+|[\s/|｜·:,\-\[(]+$'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
   if (c.endsWith('님')) return '';
+  // 글자가 하나도 없으면 (예: ‘/’) 가게 이름이 아니에요
+  if (!RegExp(r'[가-힣A-Za-z]').hasMatch(c)) return '';
   return c;
+}
+
+/// 알림을 보낸 앱 이름·패키지로 카드사·은행을 짐작해요. 모르면 빈 문자열.
+String sourceFromApp(String app) {
+  for (final (key, name) in _sources) {
+    if (app.contains(key)) return name;
+  }
+  final a = app.toLowerCase();
+  const pkgs = [
+    ('kakaobank', '카카오뱅크'),
+    ('kakaopay', '카카오페이'),
+    ('tossbank', '토스뱅크'),
+    ('toss', '토스'),
+    ('kbcard', 'KB국민카드'),
+    ('kbstar', 'KB국민카드'),
+    ('kbpay', 'KB국민카드'),
+    ('shinhan', '신한카드'),
+    ('shcard', '신한카드'),
+    ('lotte', '롯데카드'),
+    ('woori', '우리카드'),
+    ('hana', '하나카드'),
+    ('nonghyup', 'NH농협카드'),
+    ('nhallone', 'NH농협카드'),
+    ('nh.', 'NH농협카드'),
+    ('samsungcard', '삼성카드'),
+    ('hyundaicard', '현대카드'),
+    ('bccard', 'BC카드'),
+  ];
+  for (final (key, name) in pkgs) {
+    if (a.contains(key)) return name;
+  }
+  return '';
 }
 
 /// 가게 이름으로 분류를 짐작해요. [history] 는 같은 가게의 지난 분류 (있으면 그걸 써요).
@@ -310,7 +373,7 @@ String guessCategory(String merchant, PayKind kind, {String? history}) {
     return '문화·여가';
   }
   if (any(['SKT', 'SK텔레콤', 'KT', 'LG유플러스', 'U+', '관리비', '전기', '가스', '수도', '통신'])) return '주거·통신';
-  if (any(['다이소', '올리브영', '생활', '세탁', '철물'])) return '생활용품';
+  if (any(['다이소', '올리브영', '생활', '세탁', '철물', '우체국', '택배'])) return '생활용품';
   if (any(['쿠팡', '네이버페이', '11번가', 'G마켓', '옥션', 'SSG', '무신사', '지그재그', '에이블리', '백화점', '아울렛', '유니클로', 'ZARA'])) {
     return '쇼핑';
   }
@@ -324,6 +387,7 @@ Txn paymentToTxn(
   required String accountId,
   required String category,
   String author = '',
+  bool checked = true,
 }) => Txn(
   id: id,
   type: p.kind == PayKind.income ? TxType.income : TxType.expense,
@@ -333,4 +397,10 @@ Txn paymentToTxn(
   accountId: accountId,
   memo: p.installment != null && p.installment! > 1 ? '${p.merchant} (${p.installment}개월)' : p.merchant,
   author: author,
+  raw: cleanRaw(p.raw),
+  checked: checked,
 );
+
+/// 보여 주기 좋게: [Web발신] 같은 꼬리표와 빈 줄을 빼요.
+String cleanRaw(String s) =>
+    s.replaceAll(RegExp(r'\[[Ww]eb발신\]'), '').split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).join('\n');

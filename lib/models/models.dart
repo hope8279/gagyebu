@@ -44,6 +44,8 @@ class Txn {
     int? createdAt,
     this.recurId,
     this.author = '',
+    this.raw = '',
+    this.checked = true,
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -61,6 +63,12 @@ class Txn {
   /// 가족과 같이 쓸 때 누가 적었는지 (이름).
   final String author;
 
+  /// 자동 기록된 원래 결제 문자·알림 (직접 적은 내역은 빈 문자열).
+  final String raw;
+
+  /// 자동 기록된 내역을 사람이 확인했는지. 직접 적은 내역은 항상 true.
+  final bool checked;
+
   Txn copyWith({
     TxType? type,
     DateTime? date,
@@ -69,6 +77,7 @@ class Txn {
     String? accountId,
     String? toAccountId,
     String? memo,
+    bool? checked,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -81,6 +90,8 @@ class Txn {
     createdAt: createdAt,
     recurId: recurId,
     author: author,
+    raw: raw,
+    checked: checked ?? this.checked,
   );
 
   Map<String, Object?> toMap() => {
@@ -95,6 +106,8 @@ class Txn {
     'created': createdAt,
     'recur_id': recurId,
     'author': author,
+    'raw': raw,
+    'checked': checked ? 1 : 0,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -109,6 +122,8 @@ class Txn {
     createdAt: m['created'] as int?,
     recurId: m['recur_id'] as String?,
     author: (m['author'] as String?) ?? '',
+    raw: (m['raw'] as String?) ?? '',
+    checked: m['checked'] != 0 && m['checked'] != false,
   );
 }
 
