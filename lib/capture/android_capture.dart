@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../data/store.dart';
 import 'capture.dart';
 
 /// Android 의 결제 알림 자동 인식 (네이티브 PaymentListener 와 연결).
@@ -23,12 +24,16 @@ class AndroidCapture extends ChangeNotifier {
   /// 방금 들어온 결과 (화면에 ‘자동으로 n건 추가’ 알림용).
   void Function(List<CaptureResult>)? onResults;
 
+  /// 앱이 꺼져 있는 동안 백그라운드에서 기록이 끝났을 때 (다시 읽기용).
+  Future<void> Function()? onReload;
+
   bool _draining = false;
 
   Future<void> init() async {
     if (!supported) return;
     _ch.setMethodCallHandler((call) async {
       if (call.method == 'captured') await drain();
+      if (call.method == 'reload') await onReload?.call();
     });
     await refresh();
   }
@@ -49,6 +54,7 @@ class AndroidCapture extends ChangeNotifier {
     if (!supported || _draining) return [];
     _draining = true;
     final results = <CaptureResult>[];
+    capturer.forgetCache();
     try {
       final s = await _ch.invokeMethod<String>('drain') ?? '[]';
       for (final o in (jsonDecode(s) as List).cast<Map>()) {
@@ -67,4 +73,31 @@ class AndroidCapture extends ChangeNotifier {
 
   Future<void> openSettings() => _ch.invokeMethod('openSettings');
   Future<void> openAppInfo() => _ch.invokeMethod('openAppInfo');
+
+  /// 앱이 꺼져 있는 동안 기록된 건수와 마지막 한 건 (읽으면 비워요).
+  Future<({int count, String last})?> takeUnseen() => takeUnseenFrom(capturer.ledger.store);
+}
+
+const _unseenKey = 'capture.unseen';
+
+/// 백그라운드에서 기록한 것을 적어 둬요 (다음에 앱을 열면 알려 주기).
+Future<void> rememberUnseen(LedgerStore store, List<CaptureResult> rs) async {
+  final added = rs.where((r) => r.outcome == CaptureOutcome.added).toList();
+  if (added.isEmpty) return;
+  final prev = await store.getSetting(_unseenKey);
+  var count = 0;
+  if (prev != null && prev.isNotEmpty) count = ((jsonDecode(prev) as Map)['count'] as num).toInt();
+  final t = added.last.txn!;
+  await store.setSetting(
+    _unseenKey,
+    jsonEncode({'count': count + added.length, 'last': '${t.memo.isEmpty ? t.category : t.memo} ${t.amount}'}),
+  );
+}
+
+Future<({int count, String last})?> takeUnseenFrom(LedgerStore store) async {
+  final s = await store.getSetting(_unseenKey);
+  if (s == null || s.isEmpty) return null;
+  await store.setSetting(_unseenKey, '');
+  final m = jsonDecode(s) as Map;
+  return (count: (m['count'] as num).toInt(), last: m['last'] as String);
 }

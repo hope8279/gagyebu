@@ -403,6 +403,16 @@ class Ledger extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 저장소에서 다시 읽어요 (앱이 꺼져 있는 동안 백그라운드에서 기록된 것 반영).
+  Future<void> reloadFromStore() async {
+    txns = await store.loadTxns();
+    accounts = (await store.loadAccounts())..sort((a, b) => a.sort.compareTo(b.sort));
+    recurring = await store.loadRecurring();
+    budget = int.tryParse(await store.getSetting('budget') ?? '') ?? budget;
+    _sort();
+    notifyListeners();
+  }
+
   /// 가족 가계부에 참여할 때: 이 기기의 기록을 비우고 서버 것을 받을 준비.
   Future<void> wipeForJoin() async {
     await store.replaceAll(txns: [], accounts: [], recurring: []);

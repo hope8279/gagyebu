@@ -40,7 +40,8 @@ class SyncService extends ChangeNotifier {
   int get pending => outbox.length;
 
   /// 저장된 상태를 읽고, 가족 가계부에 들어가 있으면 연결해요. [Ledger.load] 다음에 불러요.
-  Future<void> init() async {
+  /// [listen] 이 false 면 실시간 연결을 열지 않아요 (화면 없이 잠깐 깨어날 때).
+  Future<void> init({bool listen = true}) async {
     ledger.onLocalChange = _enqueue;
     final s = ledger.store;
     final hh = await s.getSetting('sync.household');
@@ -52,9 +53,20 @@ class SyncService extends ChangeNotifier {
     _applyHousehold();
     if (household != null && remote.configured) {
       status = SyncStatus.idle;
-      remote.listen(household!.id, _scheduleSync);
+      if (listen) remote.listen(household!.id, _scheduleSync);
       unawaited(sync());
     }
+  }
+
+  /// 다른 곳(백그라운드 기록)이 저장한 ‘보낼 목록’을 합쳐요.
+  Future<void> reloadOutbox() async {
+    final ob = await ledger.store.getSetting('sync.outbox');
+    if (ob == null || ob.isEmpty) return;
+    (jsonDecode(ob) as Map).cast<String, int>().forEach((k, ts) {
+      if ((outbox[k] ?? -1) < ts) outbox[k] = ts;
+    });
+    if (outbox.isNotEmpty) _scheduleSync();
+    notifyListeners();
   }
 
   void _applyHousehold() {

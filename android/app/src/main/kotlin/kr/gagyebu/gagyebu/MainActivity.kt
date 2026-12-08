@@ -32,10 +32,12 @@ class MainActivity : FlutterActivity() {
             }
         }
         CaptureQueue.onNew = { channel?.invokeMethod("captured", null) }
+        CaptureQueue.onReload = { channel?.invokeMethod("reload", null) }
     }
 
     override fun onDestroy() {
         CaptureQueue.onNew = null
+        CaptureQueue.onReload = null
         channel = null
         super.onDestroy()
     }

@@ -25,7 +25,24 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    context.read<AndroidCapture>().onResults = _showCaptured;
+    final cap = context.read<AndroidCapture>();
+    cap.onResults = _showCaptured;
+    // 앱이 꺼져 있는 동안 결제 알림으로 기록된 것 알려 주기
+    if (cap.supported) {
+      cap.takeUnseen().then((u) {
+        if (u == null || !mounted) return;
+        final i = u.last.lastIndexOf(' ');
+        final last = i < 0 ? u.last : '${u.last.substring(0, i)} ${won(int.tryParse(u.last.substring(i + 1)) ?? 0)}원';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              u.count == 1 ? '앱이 꺼져 있는 동안 기록했어요: $last' : '앱이 꺼져 있는 동안 결제 알림 ${u.count}건을 기록했어요 (마지막: $last)',
+            ),
+          ),
+        );
+      });
+    }
   }
 
   /// 결제 알림으로 자동 기록된 내역을 알려 줘요.

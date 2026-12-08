@@ -22,6 +22,9 @@ class Capturer {
   final Ledger ledger;
   List<String>? _seen;
 
+  /// 다른 곳(백그라운드 기록 / 화면)이 기록했을 수 있으니 다시 읽게 해요.
+  void forgetCache() => _seen = null;
+
   Future<List<String>> _seenKeys() async {
     if (_seen != null) return _seen!;
     final s = await ledger.store.getSetting('capture.seen');

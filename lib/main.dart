@@ -4,7 +4,10 @@ import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWid
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'dart:ui' show DartPluginRegistrant;
+
 import 'capture/android_capture.dart';
+import 'capture/background.dart';
 import 'capture/capture.dart';
 import 'data/prefs_store.dart';
 import 'data/sqlite_store.dart';
@@ -15,6 +18,14 @@ import 'sync/supabase_remote.dart';
 import 'sync/sync_service.dart';
 import 'ui/format.dart';
 import 'ui/home.dart';
+
+/// Android: 앱이 꺼져 있을 때 결제 알림이 오면 화면 없이 이것만 실행돼요 (PaymentListener → BackgroundRunner).
+@pragma('vm:entry-point')
+Future<void> captureMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await BackgroundCapture().start();
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,7 +46,12 @@ Future<void> main() async {
   await sync.init(); // 가족 가계부면 연결부터
   await ledger.runRecurring(); // 그다음 반복 거래 (가족 폰과 겹치지 않게)
   ledger.refresh();
-  await capture.init(); // Android: 꺼져 있는 동안 쌓인 결제 알림 처리
+  // 백그라운드에서 기록이 끝나면 화면 쪽도 다시 읽어요
+  capture.onReload = () async {
+    await ledger.reloadFromStore();
+    await sync.reloadOutbox();
+  };
+  await capture.init(); // Android: 아직 처리 안 된 결제 알림이 있으면 처리
   // 앱으로 돌아올 때마다: 결제 알림 처리 → 가족과 맞추기
   AppLifecycleListener(onResume: () => capture.refresh().then((_) => sync.sync()));
 }
