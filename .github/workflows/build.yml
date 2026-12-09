@@ -39,6 +39,7 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - name: 서명 키 준비 (Secrets 에 있으면)
+        id: sign
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -46,8 +47,9 @@ jobs:
           if [ -n "$KS" ]; then
             echo "$KS" | base64 -d > android/app/upload.jks
             printf 'storeFile=upload.jks\nstorePassword=%s\nkeyAlias=gagyebu\nkeyPassword=%s\n' "$KS_PASS" "$KS_PASS" > android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::서명 키 Secrets 가 없어서 임시 키로 서명해요. 이 APK 는 다음 버전으로 덮어 설치가 안 돼요."
+            echo "::warning::서명 키 Secrets 가 없어서 임시 키로 서명해요. Releases 에는 올리지 않아요."
           fi
       - run: flutter build apk --release --build-number=$((100 + ${{ github.run_number }})) ${{ env.DEFINES }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk gagyebu.apk
@@ -56,7 +58,8 @@ jobs:
           name: gagyebu-android-apk
           path: gagyebu.apk
       - name: 폰에서 받을 수 있게 Releases 에 올리기
-        if: github.ref == 'refs/heads/main'
+        # 임시 키로 서명된 APK 는 지금 앱 위에 덮어 설치가 안 되니 올리지 않아요
+        if: github.ref == 'refs/heads/main' && steps.sign.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
@@ -70,6 +73,7 @@ jobs:
     needs: android
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
