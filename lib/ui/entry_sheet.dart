@@ -140,6 +140,28 @@ class _EntryFormState extends State<EntryForm> {
     });
   }
 
+  /// 원문을 지금의 인식 규칙으로 다시 읽어 빈 칸·틀린 칸을 채워요 (계좌·날짜는 그대로).
+  void _reparse() {
+    final p = parsePayment(raw, now: date.add(const Duration(days: 1)));
+    final messenger = ScaffoldMessenger.of(widget.hostContext);
+    if (p == null || p.kind == PayKind.cancel) {
+      messenger.showSnackBar(
+        const SnackBar(behavior: SnackBarBehavior.floating, content: Text('이 알림에서 결제 내용을 찾지 못했어요.')),
+      );
+      return;
+    }
+    setState(() {
+      _amount.text = won(p.amount);
+      if (p.merchant.isNotEmpty) _memo.text = p.merchant;
+      if (type != TxType.transfer) {
+        final c = guessCategory(p.merchant, p.kind);
+        if (c != '기타' || category.isEmpty) category = c;
+        _fixCategory();
+      }
+      error = null;
+    });
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -386,7 +408,7 @@ class _EntryFormState extends State<EntryForm> {
                 ),
               ),
             ),
-            if (raw.isNotEmpty) RawMessage(raw),
+            if (raw.isNotEmpty) RawMessage(raw, onReparse: _reparse),
             if (widget.existing == null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -433,8 +455,11 @@ class _EntryFormState extends State<EntryForm> {
 
 /// 받은 결제 문자·알림 원문.
 class RawMessage extends StatelessWidget {
-  const RawMessage(this.text, {super.key});
+  const RawMessage(this.text, {super.key, this.onReparse});
   final String text;
+
+  /// ‘다시 읽기’: 고쳐진 인식 규칙으로 금액·가게·분류를 다시 채워요.
+  final VoidCallback? onReparse;
 
   @override
   Widget build(BuildContext context) {
@@ -452,6 +477,17 @@ class RawMessage extends StatelessWidget {
               Icon(Icons.sms_outlined, size: 16, color: cs.onSurfaceVariant),
               const SizedBox(width: 6),
               Text('받은 결제 알림', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+              const Spacer(),
+              if (onReparse != null)
+                TextButton(
+                  key: const Key('reparse'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: onReparse,
+                  child: const Text('다시 읽기'),
+                ),
             ],
           ),
           const SizedBox(height: 6),

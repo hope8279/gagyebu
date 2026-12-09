@@ -185,6 +185,18 @@ String _merchant(String t, RegExpMatch? tm) {
       }
     }
   }
+  // 2-2) ‘[알뜰통신 요금 자동] 자동납부 …’ 처럼 대괄호 안에 가게·요금 이름
+  if (pick == null || _clean(pick).isEmpty) {
+    for (final m in RegExp(r'\[([^\]\n]{2,30})\]').allMatches(t)) {
+      final inside = m.group(1)!;
+      if (RegExp(r'[Ww]eb발신|광고|알림').hasMatch(inside) || _isCardInfo(inside)) continue;
+      final c = _clean(inside.replaceAll(RegExp(r'\s*(자동이체|자동납부|자동)$'), ''));
+      if (c.isNotEmpty) {
+        pick = c;
+        break;
+      }
+    }
+  }
   // 3) ‘가게에서 12,000원’ 또는 ‘12,000원 결제 가게’
   if (pick == null || _clean(pick).isEmpty) {
     final at = RegExp(r'([^\s\n]+)에서\s').firstMatch(t);

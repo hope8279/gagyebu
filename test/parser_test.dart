@@ -182,4 +182,18 @@ void main() {
     final x = parsePayment('국민카드 승인 5,000원 12/09 09:00 /', now: DateTime(2026, 12, 9, 10))!;
     expect(x.merchant, isNot('/'));
   });
+
+  test('자동납부 알림: 대괄호 안의 요금 이름을 메모로', () {
+    final x = parsePayment(
+      '자동납부 요금 정상승인 안내\n[알뜰통신 요금 자동] 자동납부 요금 정상승인 안내 7,700원',
+      now: DateTime(2026, 12, 9, 15),
+      app: '하나Pay',
+    )!;
+    expect(x.amount, 7700);
+    expect(x.merchant, '알뜰통신 요금');
+    expect(guessCategory(x.merchant, x.kind), '주거·통신');
+    expect(x.source, '하나카드');
+    // 카드사 이름만 든 대괄호는 가게가 아니에요
+    expect(parsePayment('[신한카드] 승인 12,000원 김밥천국', now: DateTime(2026, 12, 9))!.merchant, isNot('신한카드'));
+  });
 }

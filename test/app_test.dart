@@ -188,4 +188,31 @@ void main() {
     expect(find.byKey(const Key('versionTop')), findsOneWidget);
     expect(find.textContaining('버전 '), findsWidgets);
   });
+
+  testWidgets('받은 알림 ‘다시 읽기’로 빈 메모·분류를 채워요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(
+        id: 'u',
+        type: TxType.expense,
+        date: now,
+        amount: 7700,
+        category: '기타',
+        accountId: l.accounts.first.id,
+        raw: '자동납부 요금 정상승인 안내\n[알뜰통신 요금 자동] 자동납부 요금 정상승인 안내 7,700원',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('기타').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('reparse')));
+    await tester.tap(find.byKey(const Key('reparse')));
+    await tester.pumpAndSettle();
+    expect(find.text('알뜰통신 요금'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('save')));
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(l.txnById('u')!.memo, '알뜰통신 요금');
+    expect(l.txnById('u')!.category, '주거·통신');
+  });
 }
