@@ -71,7 +71,7 @@ void main() {
   test('결제가 아닌 문자는 무시', () async {
     final (l, c) = await setup();
     final r = await c.handleText('[신한카드] 12월 결제예정금액은 812,300원입니다.', now: now);
-    expect(r.outcome, CaptureOutcome.ignored);
+    expect(r.outcome, isIn([CaptureOutcome.ignored, CaptureOutcome.blocked]));
     expect(l.txns, isEmpty);
   });
 

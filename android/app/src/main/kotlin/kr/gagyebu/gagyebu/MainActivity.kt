@@ -28,6 +28,18 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "drain" -> result.success(CaptureQueue.drain(this))
+                "apps" -> {
+                    // 아이콘까지 그리느라 조금 걸려서 뒤에서 만들어요
+                    val all = call.argument<Boolean>("all") ?: false
+                    Thread {
+                        val list = try { AppFilter.list(applicationContext, all) } catch (e: Exception) { emptyList() }
+                        runOnUiThread { result.success(list) }
+                    }.start()
+                }
+                "setApp" -> {
+                    AppFilter.set(this, call.argument<String>("pkg") ?: "", call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }

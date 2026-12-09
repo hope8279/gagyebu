@@ -60,7 +60,12 @@ class AndroidCapture extends ChangeNotifier {
       for (final o in (jsonDecode(s) as List).cast<Map>()) {
         final time = DateTime.fromMillisecondsSinceEpoch((o['time'] as num).toInt());
         final app = '${o['app'] ?? ''} ${o['pkg'] ?? ''}'.trim();
-        final r = await capturer.handleText(o['text'] as String, now: time, app: app);
+        final r = await capturer.handleText(
+          o['text'] as String,
+          now: time,
+          app: app,
+          title: (o['title'] as String?) ?? '',
+        );
         if (r.outcome == CaptureOutcome.added || r.outcome == CaptureOutcome.cancelled) results.add(r);
       }
     } catch (_) {
@@ -71,6 +76,15 @@ class AndroidCapture extends ChangeNotifier {
     if (results.isNotEmpty) onResults?.call(results);
     return results;
   }
+
+  /// 설치된 앱 (금융 앱 알림 설정). [all] 이면 모든 앱.
+  Future<List<CaptureApp>> apps({bool all = false}) async {
+    if (!supported) return [];
+    final r = await _ch.invokeMethod<List<Object?>>('apps', {'all': all}) ?? [];
+    return [for (final m in r.cast<Map>()) CaptureApp.fromMap(m)];
+  }
+
+  Future<void> setApp(String pkg, bool on) => _ch.invokeMethod('setApp', {'pkg': pkg, 'on': on});
 
   Future<void> openSettings() => _ch.invokeMethod('openSettings');
   Future<void> openAppInfo() => _ch.invokeMethod('openAppInfo');
@@ -101,4 +115,25 @@ Future<({int count, String last})?> takeUnseenFrom(LedgerStore store) async {
   await store.setSetting(_unseenKey, '');
   final m = jsonDecode(s) as Map;
   return (count: (m['count'] as num).toInt(), last: m['last'] as String);
+}
+
+/// 알림을 볼지 고르는 앱 하나.
+class CaptureApp {
+  CaptureApp({required this.pkg, required this.label, required this.kind, required this.enabled, this.icon});
+
+  factory CaptureApp.fromMap(Map m) => CaptureApp(
+    pkg: m['pkg'] as String,
+    label: (m['label'] as String?) ?? m['pkg'] as String,
+    kind: (m['kind'] as String?) ?? 'other',
+    enabled: (m['enabled'] as bool?) ?? false,
+    icon: m['icon'] as Uint8List?,
+  );
+
+  final String pkg;
+  final String label;
+
+  /// sms(문자 앱) / finance(카드·은행·페이) / other
+  final String kind;
+  bool enabled;
+  final Uint8List? icon;
 }

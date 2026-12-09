@@ -2,9 +2,10 @@ import 'dart:convert';
 
 import '../models/models.dart';
 import '../state/ledger.dart';
+import 'filters.dart';
 import 'parser.dart';
 
-enum CaptureOutcome { added, cancelled, duplicate, ignored }
+enum CaptureOutcome { added, cancelled, duplicate, ignored, blocked }
 
 class CaptureResult {
   CaptureResult(this.outcome, [this.txn]);
@@ -21,9 +22,15 @@ class Capturer {
   Capturer(this.ledger);
   final Ledger ledger;
   List<String>? _seen;
+  CaptureFilters? _filters;
 
-  /// 다른 곳(백그라운드 기록 / 화면)이 기록했을 수 있으니 다시 읽게 해요.
-  void forgetCache() => _seen = null;
+  /// 다른 곳(백그라운드 기록 / 화면 / 설정)이 바꿨을 수 있으니 다시 읽게 해요.
+  void forgetCache() {
+    _seen = null;
+    _filters = null;
+  }
+
+  Future<CaptureFilters> filters() async => _filters ??= await CaptureFilters.load(ledger.store);
 
   Future<List<String>> _seenKeys() async {
     if (_seen != null) return _seen!;
@@ -38,7 +45,10 @@ class Capturer {
     await ledger.store.setSetting('capture.seen', jsonEncode(seen));
   }
 
-  Future<CaptureResult> handleText(String text, {DateTime? now, String app = ''}) async {
+  Future<CaptureResult> handleText(String text, {DateTime? now, String app = '', String title = ''}) async {
+    if ((await filters()).blockedBy(text, title: title, app: app) != null) {
+      return CaptureResult(CaptureOutcome.blocked);
+    }
     final p = parsePayment(text, now: now ?? DateTime.now(), app: app);
     if (p == null) return CaptureResult(CaptureOutcome.ignored);
     return handle(p);

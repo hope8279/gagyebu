@@ -6,6 +6,7 @@ import '../capture/capture.dart';
 import '../capture/parser.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
+import 'capture_settings.dart' show showBlockDialog;
 import 'format.dart';
 import 'home.dart' show deleteWithUndo;
 import 'stats_view.dart' show ThousandsFormatter, parseWon;
@@ -224,6 +225,28 @@ class _EntryFormState extends State<EntryForm> {
       );
   }
 
+  /// ‘이런 알림 기록 안 하기’: 제외 규칙을 추가하고, 고르면 이 내역도 지워요.
+  Future<void> _block() async {
+    final e = widget.existing;
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final host = widget.hostContext;
+    final del = await showBlockDialog(context, raw, canDelete: e != null);
+    if (!mounted || del == null) return;
+    if (del && e != null) {
+      final review = widget.review;
+      if (review != null) {
+        await l.deleteTxn(e.id);
+        review.onNext();
+      } else {
+        nav.pop();
+        if (host.mounted) deleteWithUndo(host, e);
+      }
+      return;
+    }
+    messenger.showSnackBar(const SnackBar(behavior: SnackBarBehavior.floating, content: Text('다음부터 이런 알림은 기록하지 않아요.')));
+  }
+
   /// 자동 기록 확인: 삭제 / 건너뛰기 / 확인(남은 개수)
   Widget _reviewButtons() {
     final r = widget.review!;
@@ -408,7 +431,7 @@ class _EntryFormState extends State<EntryForm> {
                 ),
               ),
             ),
-            if (raw.isNotEmpty) RawMessage(raw, onReparse: _reparse),
+            if (raw.isNotEmpty) RawMessage(raw, onReparse: _reparse, onBlock: _block),
             if (widget.existing == null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -455,8 +478,11 @@ class _EntryFormState extends State<EntryForm> {
 
 /// 받은 결제 문자·알림 원문.
 class RawMessage extends StatelessWidget {
-  const RawMessage(this.text, {super.key, this.onReparse});
+  const RawMessage(this.text, {super.key, this.onReparse, this.onBlock});
   final String text;
+
+  /// ‘이런 알림 기록 안 하기’
+  final VoidCallback? onBlock;
 
   /// ‘다시 읽기’: 고쳐진 인식 규칙으로 금액·가게·분류를 다시 채워요.
   final VoidCallback? onReparse;
@@ -492,6 +518,21 @@ class RawMessage extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           SelectableText(text, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14, height: 1.4)),
+          if (onBlock != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const Key('blockThis'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: cs.onSurfaceVariant,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: onBlock,
+                icon: const Icon(Icons.block, size: 16),
+                label: const Text('이런 알림 기록 안 하기'),
+              ),
+            ),
         ],
       ),
     );

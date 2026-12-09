@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gagyebu/capture/filters.dart';
 import 'package:gagyebu/data/store.dart';
 import 'package:gagyebu/main.dart';
 import 'package:gagyebu/models/models.dart';
@@ -214,5 +215,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(l.txnById('u')!.memo, '알뜰통신 요금');
     expect(l.txnById('u')!.category, '주거·통신');
+  });
+
+  testWidgets('‘이런 알림 기록 안 하기’로 제외하고 내역도 지워요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(
+        id: 'ad',
+        type: TxType.expense,
+        date: now,
+        amount: 5000,
+        accountId: l.accounts.first.id,
+        memo: '알뜰보험',
+        raw: '알뜰보험\n[알뜰보험] 이번 달 보험료 5,000원 승인 안내',
+        checked: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('알뜰보험'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('blockThis')));
+    await tester.tap(find.byKey(const Key('blockThis')));
+    await tester.pumpAndSettle();
+    // 첫 줄(보낸 사람)이 미리 채워져 있어요
+    expect(tester.widget<TextField>(find.byKey(const Key('blockSender'))).controller!.text, '알뜰보험');
+    await tester.enterText(find.byKey(const Key('blockPhrase')), '보험료;승인');
+    await tester.tap(find.byKey(const Key('blockSave')));
+    await tester.pumpAndSettle();
+
+    expect(l.txnById('ad'), isNull);
+    final f = await CaptureFilters.load(l.store);
+    expect(f.senders, ['알뜰보험']);
+    expect(f.phrases, contains('보험료;승인'));
   });
 }

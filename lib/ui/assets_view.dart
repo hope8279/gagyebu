@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../capture/android_capture.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
+import 'capture_settings.dart';
 import 'family_screen.dart';
 import 'format.dart';
 import 'stats_view.dart' show ThousandsFormatter, parseWon;
@@ -400,12 +401,23 @@ class _AutoCaptureCard extends StatelessWidget {
                   : '‘켜기’ → 목록에서 ‘나의 가계부’ → 허용. 회색으로 막혀 있으면 아래 ‘앱 정보’에서 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.',
               style: TextStyle(color: muted, fontSize: 14, height: 1.5),
             ),
-            if (!c.enabled)
-              TextButton(
-                onPressed: c.openAppInfo,
-                style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                child: const Text('앱 정보 열기'),
-              ),
+            Row(
+              children: [
+                if (!c.enabled)
+                  TextButton(
+                    onPressed: c.openAppInfo,
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    child: const Text('앱 정보 열기'),
+                  ),
+                const Spacer(),
+                TextButton.icon(
+                  key: const Key('captureSettings'),
+                  onPressed: () => openCaptureSettings(context),
+                  icon: const Icon(Icons.tune, size: 18),
+                  label: const Text('알림 설정'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
