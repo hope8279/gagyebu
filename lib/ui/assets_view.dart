@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -223,6 +224,7 @@ class AssetsView extends StatelessWidget {
             ],
           ),
         ),
+        const VersionLabel(),
       ],
     );
   }
@@ -397,4 +399,27 @@ class _AutoCaptureCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 맨 아래 ‘나의 가계부 0.2.0 (5)’: 지금 깔린 버전을 확인할 때.
+class VersionLabel extends StatelessWidget {
+  const VersionLabel({super.key});
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<PackageInfo>(
+    future: PackageInfo.fromPlatform(),
+    builder: (context, snap) {
+      final p = snap.data;
+      if (p == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: Text(
+          '나의 가계부 버전 ${p.version} (${p.buildNumber})',
+          key: const Key('version'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+        ),
+      );
+    },
+  );
 }
