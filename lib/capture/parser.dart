@@ -282,8 +282,8 @@ String sourceFromApp(String app) {
 
 /// 가게 이름으로 분류를 짐작해요. [history] 는 같은 가게의 지난 분류 (있으면 그걸 써요).
 String guessCategory(String merchant, PayKind kind, {String? history}) {
-  if (kind == PayKind.income) return merchant.contains('이자') ? '이자' : (merchant.contains('급여') ? '급여' : '기타');
   if (history != null) return history;
+  if (kind == PayKind.income) return merchant.contains('이자') ? '이자' : (merchant.contains('급여') ? '급여' : '기타');
   final m = merchant.toUpperCase();
   bool any(List<String> ks) => ks.any((k) => m.contains(k.toUpperCase()));
   if (any([

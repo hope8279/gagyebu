@@ -172,6 +172,8 @@ void main() {
     expect(find.byType(ReviewScreen), findsNothing);
     expect(find.text('건너뛴 1건은 나중에 다시 확인할 수 있어요.'), findsOneWidget);
     expect(l.txnById('a')!.checked, isTrue);
+    // 확인한 분류는 가게별로 기억해요
+    expect(l.rememberedCategory(TxType.expense, '동네우체국'), l.txnById('a')!.category);
     expect(l.txnById('b')!.checked, isFalse);
     expect(l.txnById('c'), isNull);
     expect(find.text('결제 알림으로 기록한 1건 확인하기'), findsOneWidget);

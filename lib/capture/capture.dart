@@ -89,10 +89,13 @@ class Capturer {
   /// 자동 기록은 [checked] 를 false 로 둬서 나중에 ‘자동 기록 확인’에서 볼 수 있어요.
   Future<Txn> toTxn(ParsedPayment p, {bool checked = true}) async {
     final accountId = await accountFor(p);
-    String? history;
-    if (p.merchant.isNotEmpty) {
+    final type = p.kind == PayKind.income ? TxType.income : TxType.expense;
+    // 1) 가게별로 기억한 분류  2) 예전에 확인한 같은 가게 내역
+    var history = ledger.rememberedCategory(type, p.merchant);
+    if (history == null && p.merchant.isNotEmpty) {
+      final k = Ledger.merchantKey(type, p.merchant);
       for (final t in ledger.txns.reversed) {
-        if (t.memo == p.merchant && t.category.isNotEmpty && t.type != TxType.transfer) {
+        if (t.checked && t.type == type && t.category.isNotEmpty && Ledger.merchantKey(t.type, t.memo) == k) {
           history = t.category;
           break;
         }

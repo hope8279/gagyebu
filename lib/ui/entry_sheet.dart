@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -155,7 +157,11 @@ class _EntryFormState extends State<EntryForm> {
       _amount.text = won(p.amount);
       if (p.merchant.isNotEmpty) _memo.text = p.merchant;
       if (type != TxType.transfer) {
-        final c = guessCategory(p.merchant, p.kind);
+        final c = guessCategory(
+          p.merchant,
+          p.kind,
+          history: l.rememberedCategory(p.kind == PayKind.income ? TxType.income : TxType.expense, p.merchant),
+        );
         if (c != '기타' || category.isEmpty) category = c;
         _fixCategory();
       }
@@ -199,6 +205,7 @@ class _EntryFormState extends State<EntryForm> {
       author: e?.author ?? l.author,
       raw: raw,
     );
+    if (t.type != TxType.transfer) unawaited(l.rememberCategory(t.type, t.memo, t.category));
     final review = widget.review;
     if (review != null) {
       await l.saveTxn(t);

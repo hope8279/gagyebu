@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -27,6 +28,9 @@ class Ledger extends ChangeNotifier {
   List<Account> accounts = [];
   List<Recurring> recurring = [];
   int budget = 0;
+
+  /// 가게별로 마지막에 고른 분류. 키: ‘e:가게’(지출) / ‘i:가게’(수입). 가족과 같이 써요.
+  Map<String, String> catMemory = {};
   bool hasSample = false;
   bool ready = false;
 
@@ -63,6 +67,7 @@ class Ledger extends ChangeNotifier {
     accounts = (await store.loadAccounts())..sort((a, b) => a.sort.compareTo(b.sort));
     recurring = await store.loadRecurring();
     budget = int.tryParse(await store.getSetting('budget') ?? '') ?? 0;
+    catMemory = await _loadCatMemory();
     hasSample = await store.getSetting('sample') == '1';
     month = DateTime(today.year, today.month);
     selectedDay = today;
@@ -349,6 +354,7 @@ class Ledger extends ChangeNotifier {
     'account' => accountById(id)?.toMap(),
     'recurring' => recurringById(id)?.toMap(),
     'setting' when id == 'budget' => {'value': '$budget'},
+    'catmem' => catMemory[id] == null ? null : {'category': catMemory[id]},
     _ => null,
   };
 
@@ -358,6 +364,7 @@ class Ledger extends ChangeNotifier {
     for (final t in txns) ('txn', t.id),
     for (final r in recurring) ('recurring', r.id),
     ('setting', 'budget'),
+    for (final k in catMemory.keys) ('catmem', k),
   ];
 
   /// 서버에서 받은 기록을 반영해요. 여기서 바뀐 건 다시 서버로 보내지 않아요.
@@ -403,6 +410,14 @@ class Ledger extends ChangeNotifier {
             budget = int.tryParse('${data['value']}') ?? budget;
             await store.setSetting('budget', '$budget');
           }
+        case 'catmem':
+          final c = data?['category'] as String?;
+          if (r.deleted || c == null) {
+            catMemory.remove(r.id);
+          } else {
+            catMemory[r.id] = c;
+          }
+          await _saveCatMemory();
       }
     }
     accounts.sort((a, b) => a.sort.compareTo(b.sort));
@@ -416,8 +431,42 @@ class Ledger extends ChangeNotifier {
     accounts = (await store.loadAccounts())..sort((a, b) => a.sort.compareTo(b.sort));
     recurring = await store.loadRecurring();
     budget = int.tryParse(await store.getSetting('budget') ?? '') ?? budget;
+    catMemory = await _loadCatMemory();
     _sort();
     notifyListeners();
+  }
+
+  // ---------- 가게별 분류 기억 ----------
+  Future<Map<String, String>> _loadCatMemory() async {
+    try {
+      return (jsonDecode(await store.getSetting('catMemory') ?? '{}') as Map).cast<String, String>();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveCatMemory() => store.setSetting('catMemory', jsonEncode(catMemory));
+
+  /// 같은 가게로 보는 이름: 할부 꼬리표·띄어쓰기·대소문자를 무시해요.
+  static String merchantKey(TxType type, String memo) {
+    if (type == TxType.transfer) return '';
+    final m = memo.replaceAll(RegExp(r'\(\d+개월\)'), '').replaceAll(RegExp(r'\s+'), '').toLowerCase();
+    return m.isEmpty ? '' : '${type == TxType.income ? 'i' : 'e'}:$m';
+  }
+
+  /// 이 가게에 전에 고른 분류 (없으면 null).
+  String? rememberedCategory(TxType type, String memo) {
+    final k = merchantKey(type, memo);
+    return k.isEmpty ? null : catMemory[k];
+  }
+
+  /// 사용자가 저장한 분류를 기억해요 (다음 결제부터 자동으로 이 분류).
+  Future<void> rememberCategory(TxType type, String memo, String category) async {
+    final k = merchantKey(type, memo);
+    if (k.isEmpty || category.isEmpty || catMemory[k] == category) return;
+    catMemory[k] = category;
+    await _saveCatMemory();
+    _touch('catmem', k);
   }
 
   /// 가족 가계부에 참여할 때: 이 기기의 기록을 비우고 서버 것을 받을 준비.
@@ -426,6 +475,8 @@ class Ledger extends ChangeNotifier {
     await store.setSetting('sample', '0');
     budget = 0;
     await store.setSetting('budget', '0');
+    catMemory = {};
+    await _saveCatMemory();
     await _reload(sample: false);
   }
 

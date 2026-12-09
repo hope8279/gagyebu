@@ -190,4 +190,17 @@ void main() {
     await a.ledger.saveTxn(tx(a.ledger, 7000));
     expect(a.sync.pending, 0); // 혼자일 때는 보내지 않아요
   });
+
+  test('가게별 분류 기억도 가족과 같이 써요', () async {
+    final (a, b, _) = await family();
+    await a.ledger.rememberCategory(TxType.expense, '동네상회', '식비');
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(b.ledger.rememberedCategory(TxType.expense, '동네상회'), '식비');
+    tick();
+    await b.ledger.rememberCategory(TxType.expense, '동네상회', '생활용품');
+    await b.sync.sync();
+    await a.sync.sync();
+    expect(a.ledger.rememberedCategory(TxType.expense, '동네상회'), '생활용품');
+  });
 }

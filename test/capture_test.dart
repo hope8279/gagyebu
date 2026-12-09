@@ -63,7 +63,7 @@ void main() {
     await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네꽃집', now: now);
     final first = l.txns.single;
     expect(first.category, '기타');
-    await l.saveTxn(first.copyWith(category: '경조사')); // 사용자가 고침
+    await l.saveTxn(first.copyWith(category: '경조사', checked: true)); // 사용자가 고침
     await c.handleText('신한카드(1234)승인 홍*동 25,000원(일시불)12/07 12:00 동네꽃집', now: now);
     expect(l.txns.last.category, '경조사');
   });
@@ -118,5 +118,35 @@ void main() {
       ),
     );
     expect(l.toReview.map((t) => t.id), [mine.id]);
+  });
+
+  test('가게별로 고른 분류를 기억해요 (할부·띄어쓰기 무시, 확인 전 자동 기록은 안 따라요)', () async {
+    final (l, c) = await setup();
+    // 처음엔 짐작: 모르는 가게 → 기타
+    await c.handleText('신한카드(1234)승인 홍*동 8,000원(일시불)12/07 12:00 동네 상회', now: now);
+    expect(l.txns.single.category, '기타');
+    // 확인 전 자동 기록의 ‘기타’는 다음 짐작에 쓰지 않아요
+    expect(l.rememberedCategory(TxType.expense, '동네 상회'), isNull);
+
+    // 사용자가 식비로 바꿔 저장
+    await l.rememberCategory(TxType.expense, '동네 상회', '식비');
+    await c.handleText('신한카드(1234)승인 홍*동 9,000원(일시불)12/07 13:00 동네상회', now: now);
+    expect(l.txns.last.category, '식비');
+    // 할부 꼬리표가 붙어도 같은 가게
+    expect(l.rememberedCategory(TxType.expense, '동네상회 (3개월)'), '식비');
+    // 짐작보다 기억이 먼저: 스타벅스를 생활용품으로 정하면 그대로
+    await l.rememberCategory(TxType.expense, '스타벅스', '생활용품');
+    await c.handleText(shinhan, now: now);
+    expect(l.txns.firstWhere((t) => t.memo == '스타벅스').category, '생활용품');
+  });
+
+  test('분류 기억은 다시 열어도 남아 있어요', () async {
+    final store = MemoryStore();
+    final l = Ledger(store, clock: () => now);
+    await l.load();
+    await l.rememberCategory(TxType.expense, '동네상회', '식비');
+    final l2 = Ledger(store, clock: () => now);
+    await l2.load();
+    expect(l2.rememberedCategory(TxType.expense, '동네 상회'), '식비');
   });
 }
