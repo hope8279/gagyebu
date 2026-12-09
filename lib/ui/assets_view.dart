@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+
+import '../version.dart';
+
 import 'package:share_plus/share_plus.dart';
 
 import '../capture/android_capture.dart';
@@ -42,9 +44,19 @@ class AssetsHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                '자산',
-                style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+              const Row(
+                children: [
+                  Text(
+                    '자산',
+                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                  ),
+                  Spacer(),
+                  Text(
+                    '버전 $appVersionText',
+                    key: Key('versionTop'),
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Row(
@@ -401,25 +413,18 @@ class _AutoCaptureCard extends StatelessWidget {
   }
 }
 
-/// 맨 아래 ‘나의 가계부 0.2.0 (5)’: 지금 깔린 버전을 확인할 때.
+/// 맨 아래 ‘나의 가계부 버전 0.2.0 (6)’.
 class VersionLabel extends StatelessWidget {
   const VersionLabel({super.key});
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<PackageInfo>(
-    future: PackageInfo.fromPlatform(),
-    builder: (context, snap) {
-      final p = snap.data;
-      if (p == null) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: Text(
-          '나의 가계부 버전 ${p.version} (${p.buildNumber})',
-          key: const Key('version'),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
-        ),
-      );
-    },
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 24),
+    child: Text(
+      '나의 가계부 버전 $appVersionText',
+      key: const Key('version'),
+      textAlign: TextAlign.center,
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+    ),
   );
 }

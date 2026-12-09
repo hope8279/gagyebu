@@ -1,7 +1,7 @@
 name: gagyebu
 description: "A new Flutter project."
 publish_to: 'none'
-version: 0.2.0+1
+version: 0.2.1+1
 
 environment:
   sdk: ^3.14.2
@@ -14,7 +14,6 @@ dependencies:
     sdk: flutter
   intl: ^0.20.3
   material_ui: ^1.1.0
-  package_info_plus: ^10.2.2
   path: ^1.9.1
   provider: ^6.1.5+1
   share_plus: ^13.3.1

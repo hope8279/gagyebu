@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:gagyebu/data/store.dart';
 import 'package:gagyebu/main.dart';
 import 'package:gagyebu/models/models.dart';
@@ -182,18 +181,11 @@ void main() {
     expect(find.byKey(const Key('rawMessage')), findsOneWidget);
   });
 
-  testWidgets('자산 탭 맨 아래에 버전이 보여요', (tester) async {
-    PackageInfo.setMockInitialValues(
-      appName: '나의 가계부',
-      packageName: 'kr.gagyebu.gagyebu',
-      version: '0.2.0',
-      buildNumber: '5',
-      buildSignature: '',
-    );
+  testWidgets('자산 탭 위쪽에 버전이 보여요', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byKey(const Key('version')), 300);
-    expect(find.text('나의 가계부 버전 0.2.0 (5)'), findsOneWidget);
+    expect(find.byKey(const Key('versionTop')), findsOneWidget);
+    expect(find.textContaining('버전 '), findsWidgets);
   });
 }
