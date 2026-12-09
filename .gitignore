@@ -52,3 +52,6 @@ android/key.properties
 *.jks
 *.keystore
 *.apk
+
+# 작업 지침 (저장소에 올리지 않음)
+CLAUDE.md
