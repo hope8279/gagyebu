@@ -1,5 +1,5 @@
 name: gagyebu
-description: "A new Flutter project."
+description: "나의 가계부: 가족과 같이 쓰는 가계부 (Android 앱 + 아이폰 웹앱)"
 publish_to: 'none'
 version: 0.2.2+1
 
@@ -33,8 +33,7 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: true
+  ios: false
   image_path: assets/icon.png
   adaptive_icon_background: "#00A862"
   adaptive_icon_foreground: assets/icon_fg.png
-  remove_alpha_ios: true

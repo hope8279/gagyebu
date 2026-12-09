@@ -55,3 +55,6 @@ android/key.properties
 
 # 작업 지침 (저장소에 올리지 않음)
 CLAUDE.md
+
+# 빌드 결과물 (어느 폴더든)
+**/build/
