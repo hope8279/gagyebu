@@ -29,6 +29,8 @@ class Ledger extends ChangeNotifier {
   List<Recurring> recurring = [];
   int budget = 0;
 
+  static const catMemPrefix = 'catmem:';
+
   /// 가게별로 마지막에 고른 분류. 키: ‘e:가게’(지출) / ‘i:가게’(수입). 가족과 같이 써요.
   Map<String, String> catMemory = {};
   bool hasSample = false;
@@ -354,7 +356,11 @@ class Ledger extends ChangeNotifier {
     'account' => accountById(id)?.toMap(),
     'recurring' => recurringById(id)?.toMap(),
     'setting' when id == 'budget' => {'value': '$budget'},
-    'catmem' => catMemory[id] == null ? null : {'category': catMemory[id]},
+    // 서버는 txn·account·recurring·setting 만 받아요 → 분류 기억은 setting 의 ‘catmem:가게’ 로
+    'setting' when id.startsWith(catMemPrefix) =>
+      catMemory[id.substring(catMemPrefix.length)] == null
+          ? null
+          : {'category': catMemory[id.substring(catMemPrefix.length)]},
     _ => null,
   };
 
@@ -364,7 +370,7 @@ class Ledger extends ChangeNotifier {
     for (final t in txns) ('txn', t.id),
     for (final r in recurring) ('recurring', r.id),
     ('setting', 'budget'),
-    for (final k in catMemory.keys) ('catmem', k),
+    for (final k in catMemory.keys) ('setting', '$catMemPrefix$k'),
   ];
 
   /// 서버에서 받은 기록을 반영해요. 여기서 바뀐 건 다시 서버로 보내지 않아요.
@@ -405,19 +411,20 @@ class Ledger extends ChangeNotifier {
             recurring.add(x);
             await store.saveRecurring(x);
           }
+        case 'setting' when r.id.startsWith(catMemPrefix):
+          final k = r.id.substring(catMemPrefix.length);
+          final c = data?['category'] as String?;
+          if (r.deleted || c == null) {
+            catMemory.remove(k);
+          } else {
+            catMemory[k] = c;
+          }
+          await _saveCatMemory();
         case 'setting':
           if (r.id == 'budget' && data != null) {
             budget = int.tryParse('${data['value']}') ?? budget;
             await store.setSetting('budget', '$budget');
           }
-        case 'catmem':
-          final c = data?['category'] as String?;
-          if (r.deleted || c == null) {
-            catMemory.remove(r.id);
-          } else {
-            catMemory[r.id] = c;
-          }
-          await _saveCatMemory();
       }
     }
     accounts.sort((a, b) => a.sort.compareTo(b.sort));
@@ -466,7 +473,7 @@ class Ledger extends ChangeNotifier {
     if (k.isEmpty || category.isEmpty || catMemory[k] == category) return;
     catMemory[k] = category;
     await _saveCatMemory();
-    _touch('catmem', k);
+    _touch('setting', '$catMemPrefix$k');
   }
 
   /// 가족 가계부에 참여할 때: 이 기기의 기록을 비우고 서버 것을 받을 준비.

@@ -78,6 +78,10 @@ class FakeRemote implements SyncRemote {
   Future<void> push(String householdId, List<RemoteRecord> rows) async {
     _net();
     if (!server.members[householdId]!.containsKey(user)) throw Exception('not_member');
+    // 실제 서버(records.kind check)처럼 모르는 종류가 하나라도 있으면 통째로 실패
+    const kinds = {'txn', 'account', 'recurring', 'setting'};
+    final bad = rows.where((r) => !kinds.contains(r.kind));
+    if (bad.isNotEmpty) throw Exception('violates check constraint "records_kind_check": ${bad.first.kind}');
     final m = server.records[householdId]!;
     for (final r in rows) {
       final cur = m[r.key];

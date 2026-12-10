@@ -203,4 +203,24 @@ void main() {
     await a.sync.sync();
     expect(a.ledger.rememberedCategory(TxType.expense, '동네상회'), '생활용품');
   });
+
+  test('0.3.1 에서 막혀 있던 분류 기억(catmem)도 업데이트 후 올라가요', () async {
+    final (a, b, _) = await family();
+    await a.ledger.rememberCategory(TxType.expense, '동네상회', '식비');
+    // 예전 버전이 남긴 대기열 흉내: 'catmem:e:동네상회'
+    a.sync.outbox
+      ..clear()
+      ..['catmem:e:동네상회'] = 999;
+    await a.ledger.store.setSetting('sync.outbox', '{"catmem:e:동네상회": 999}');
+    a.sync.outbox.clear();
+    await a.sync.reloadOutbox();
+    expect(a.sync.outbox.keys, ['setting:catmem:e:동네상회']);
+    await a.ledger.saveTxn(tx(a.ledger, 5000, memo: '동네상회'));
+    await a.sync.sync();
+    expect(a.sync.lastError, isNull);
+    expect(a.sync.pending, 0);
+    await b.sync.sync();
+    expect(b.ledger.rememberedCategory(TxType.expense, '동네상회'), '식비');
+    expect(b.ledger.txns.any((t) => t.memo == '동네상회'), isTrue);
+  });
 }

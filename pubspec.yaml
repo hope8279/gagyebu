@@ -1,7 +1,7 @@
 name: gagyebu
 description: "나의 가계부: 가족과 같이 쓰는 가계부 (Android 앱 + 아이폰 웹앱)"
 publish_to: 'none'
-version: 0.3.2+1
+version: 0.3.3+1
 
 environment:
   sdk: ^3.14.2

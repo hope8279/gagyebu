@@ -47,7 +47,7 @@ class SyncService extends ChangeNotifier {
     final hh = await s.getSetting('sync.household');
     if (hh != null && hh.isNotEmpty) household = Household.fromJson((jsonDecode(hh) as Map).cast<String, Object?>());
     final ob = await s.getSetting('sync.outbox');
-    if (ob != null) outbox.addAll((jsonDecode(ob) as Map).cast<String, int>());
+    if (ob != null) outbox.addAll(_fixKeys((jsonDecode(ob) as Map).cast<String, int>()));
     final c = await s.getSetting('sync.cursor');
     _cursor = c == null || c.isEmpty ? null : c;
     _applyHousehold();
@@ -59,10 +59,15 @@ class SyncService extends ChangeNotifier {
   }
 
   /// 다른 곳(백그라운드 기록)이 저장한 ‘보낼 목록’을 합쳐요.
+  /// 0.3.1~0.3.2 는 분류 기억을 서버가 모르는 ‘catmem’ 으로 보내려다 막혔어요 → ‘setting:catmem:…’ 으로 고쳐요.
+  static Map<String, int> _fixKeys(Map<String, int> m) => {
+    for (final e in m.entries) (e.key.startsWith('catmem:') ? 'setting:${e.key}' : e.key): e.value,
+  };
+
   Future<void> reloadOutbox() async {
     final ob = await ledger.store.getSetting('sync.outbox');
     if (ob == null || ob.isEmpty) return;
-    (jsonDecode(ob) as Map).cast<String, int>().forEach((k, ts) {
+    _fixKeys((jsonDecode(ob) as Map).cast<String, int>()).forEach((k, ts) {
       if ((outbox[k] ?? -1) < ts) outbox[k] = ts;
     });
     if (outbox.isNotEmpty) _scheduleSync();
