@@ -91,7 +91,7 @@ jobs:
       - run: flutter pub get
       - run: flutter build web --release --build-number=$((100 + ${{ github.run_number }})) --base-href "/${{ github.event.repository.name }}/" ${{ env.DEFINES }}
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: build/web
       - id: deploy
