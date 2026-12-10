@@ -103,4 +103,23 @@ class FakeRemote implements SyncRemote {
   void listen(String householdId, void Function() onChange) => this.onChange = onChange;
   @override
   void unlisten() => onChange = null;
+
+  /// 보낸 결제 알림 (테스트에서 확인용).
+  final notified = <List<Map<String, Object?>>>[];
+  bool failNotify = false;
+  final subs = <String, String>{};
+
+  @override
+  Future<void> notify(String householdId, List<Map<String, Object?>> items) async {
+    _net();
+    if (failNotify) throw Exception('notify failed');
+    notified.add(items);
+  }
+
+  @override
+  Future<void> savePushSub(String householdId, String endpoint, String p256dh, String auth) async =>
+      subs[endpoint] = householdId;
+
+  @override
+  Future<void> removePushSub(String endpoint) async => subs.remove(endpoint);
 }

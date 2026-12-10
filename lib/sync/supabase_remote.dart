@@ -122,6 +122,20 @@ class SupabaseRemote implements SyncRemote {
   }
 
   @override
+  Future<void> notify(String householdId, List<Map<String, Object?>> items) async {
+    await client.functions.invoke('notify', body: {'household': householdId, 'items': items});
+  }
+
+  @override
+  Future<void> savePushSub(String householdId, String endpoint, String p256dh, String auth) => client.rpc(
+    'save_push_sub',
+    params: {'p_household': householdId, 'p_endpoint': endpoint, 'p_p256dh': p256dh, 'p_auth': auth},
+  );
+
+  @override
+  Future<void> removePushSub(String endpoint) => client.rpc('remove_push_sub', params: {'p_endpoint': endpoint});
+
+  @override
   void unlisten() {
     final c = _channel;
     if (c != null) client.removeChannel(c);

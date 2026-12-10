@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../state/ledger.dart';
 import '../sync/sync_service.dart';
 import 'format.dart';
+import 'push_card.dart';
 
 /// 자산 탭 맨 위에 보이는 가족 공유 상태 카드.
 class FamilyCard extends StatelessWidget {
@@ -142,6 +143,7 @@ class _FamilyScreenState extends State<FamilyScreen> {
           const Text('구성원', style: TextStyle(fontWeight: FontWeight.w600)),
           for (final n in s.memberNames)
             ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.person_outline), title: Text(n)),
+          const PushCard(),
           const Divider(height: 32),
           ListTile(
             contentPadding: EdgeInsets.zero,

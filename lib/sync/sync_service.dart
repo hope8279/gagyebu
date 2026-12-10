@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../capture/capture.dart' show pushQueueKey, readPushQueue;
 import '../state/ledger.dart';
 import 'remote.dart';
 
@@ -144,6 +145,8 @@ class SyncService extends ChangeNotifier {
         });
         await _saveOutbox();
       }
+      // 1-1) 자동으로 기록된 결제를 가족에게 알리기 (올린 다음이라 가족이 누르면 바로 보여요)
+      await _notifyFamily(hid);
       // 2) 받기
       while (true) {
         final r = await remote.pull(hid, _cursor);
@@ -195,8 +198,19 @@ class SyncService extends ChangeNotifier {
     await _connect(h, fresh: true);
   }
 
+  /// 실패해도 다시 보내지 않아요 (같은 알림이 두 번 가는 것보다 나아요).
+  Future<void> _notifyFamily(String hid) async {
+    final items = await readPushQueue(ledger);
+    if (items.isEmpty) return;
+    await ledger.store.setSetting(pushQueueKey, '[]');
+    try {
+      await remote.notify(hid, items);
+    } catch (_) {}
+  }
+
   Future<void> _connect(Household h, {required bool fresh}) async {
     household = h;
+    await ledger.store.setSetting(pushQueueKey, '[]'); // 가족이 되기 전 기록은 알리지 않아요
     if (fresh) {
       outbox.clear();
       _cursor = null;

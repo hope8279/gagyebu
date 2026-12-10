@@ -68,6 +68,7 @@ class Capturer {
 
     final t = await toTxn(p, checked: false);
     await ledger.saveTxn(t);
+    await queuePush(ledger, t);
     return CaptureResult(CaptureOutcome.added, t);
   }
 
@@ -131,5 +132,26 @@ class Capturer {
     final a = ledger.newAccount(name, g, 0);
     await ledger.saveAccount(a);
     return a;
+  }
+}
+
+/// 가족 가계부일 때, 자동으로 기록된 결제를 가족에게 알릴 대기열에 넣어요.
+/// 서버에 올린 다음 [SyncService] 가 보내요 (가족이 알림을 눌렀을 때 이미 보이게).
+const pushQueueKey = 'push.pending';
+
+Future<void> queuePush(Ledger ledger, Txn t) async {
+  final hh = await ledger.store.getSetting('sync.household');
+  if (hh == null || hh.isEmpty) return;
+  final q = await readPushQueue(ledger);
+  q.add({'memo': t.memo, 'amount': t.amount, 'kind': t.type == TxType.income ? 'income' : 'expense'});
+  if (q.length > 20) q.removeRange(0, q.length - 20);
+  await ledger.store.setSetting(pushQueueKey, jsonEncode(q));
+}
+
+Future<List<Map<String, Object?>>> readPushQueue(Ledger ledger) async {
+  try {
+    return [for (final m in jsonDecode(await ledger.store.getSetting(pushQueueKey) ?? '[]') as List) (m as Map).cast()];
+  } catch (_) {
+    return [];
   }
 }

@@ -77,6 +77,13 @@ abstract class SyncRemote {
   /// 다른 가족이 바꾸면 [onChange] 를 불러요.
   void listen(String householdId, void Function() onChange);
   void unlisten();
+
+  /// 자동으로 기록된 결제를 가족의 다른 기기에 ‘어디서 얼마’로 알려요 (서버 함수 notify).
+  Future<void> notify(String householdId, List<Map<String, Object?>> items);
+
+  /// 이 기기(웹앱)를 결제 알림 받기로 등록 / 해제.
+  Future<void> savePushSub(String householdId, String endpoint, String p256dh, String auth);
+  Future<void> removePushSub(String endpoint);
 }
 
 /// 서버가 설정되지 않은 빌드에서 쓰는 빈 구현.
@@ -112,4 +119,10 @@ class NoRemote implements SyncRemote {
   void listen(String householdId, void Function() onChange) {}
   @override
   void unlisten() {}
+  @override
+  Future<void> notify(String householdId, List<Map<String, Object?>> items) async {}
+  @override
+  Future<void> savePushSub(String householdId, String endpoint, String p256dh, String auth) async => _no();
+  @override
+  Future<void> removePushSub(String endpoint) async {}
 }

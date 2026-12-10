@@ -59,6 +59,12 @@
 
 ---
 
+### 5. 결제 알림 푸시 (선택: 가족 아이폰에 ‘어디서 얼마’)
+1. Supabase **SQL Editor** 에서 `supabase/push.sql` 을 실행해요.
+2. **Edge Functions → Deploy a new function → Via Editor**, 이름 `notify`, `supabase/functions/notify/index.ts` 내용을 붙여 넣고 Deploy.
+3. **Edge Functions → Secrets** 에 `VAPID_PUBLIC_KEY`(앱의 `lib/push/vapid.dart` 값), `VAPID_PRIVATE_KEY`(짝이 되는 비밀 키) 를 넣어요.
+4. 아이폰 홈 화면 앱 → 자산 → 가족 가계부 → **결제 알림 받기 → 켜기**.
+
 ## 알아 둘 점
 - 앱이 꺼져 있을 때 온 결제 알림은 Android 폰에 쌓였다가, **앱을 열면** 기록되고 가족에게 올라가요.
 - iPhone 은 iOS 정책상 어떤 앱도 문자를 자동으로 읽을 수 없어요. 그래서 붙여넣기로 대신해요.
