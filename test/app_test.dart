@@ -250,4 +250,20 @@ void main() {
     expect(f.senders, ['알뜰보험']);
     expect(f.phrases, contains('보험료;승인'));
   });
+
+  testWidgets('삭제 안내(되돌리기)는 잠시 뒤 저절로 사라져요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(id: 'x', type: TxType.expense, date: now, amount: 3000, accountId: l.accounts.first.id, memo: '동네김밥'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('동네김밥'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('삭제'));
+    await tester.pumpAndSettle();
+    expect(find.text('내역을 삭제했어요.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('내역을 삭제했어요.'), findsNothing);
+  });
 }

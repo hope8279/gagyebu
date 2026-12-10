@@ -63,6 +63,8 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(msg),
+          duration: const Duration(seconds: 5),
+          persist: false, // 버튼이 있어도 잠시 뒤 저절로 사라지게
           action: added.isEmpty ? null : SnackBarAction(label: '확인하기', onPressed: () => openReview(context)),
         ),
       );
@@ -364,6 +366,8 @@ Future<void> deleteWithUndo(BuildContext context, Txn t) async {
       SnackBar(
         content: const Text('내역을 삭제했어요.'),
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        persist: false, // 되돌리기 버튼이 있어도 4초 뒤 사라져요
         action: SnackBarAction(label: '되돌리기', onPressed: () => l.restoreTxn(removed)),
       ),
     );
