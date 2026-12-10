@@ -151,7 +151,7 @@ void main() {
     await l.saveTxn(auto('c', '광고문자', 100));
     await tester.pumpAndSettle();
 
-    expect(find.text('결제 알림으로 기록한 3건 확인하기'), findsOneWidget);
+    expect(find.text('자동 기록 3건 확인하기'), findsOneWidget);
     await tester.tap(find.byKey(const Key('reviewBanner')));
     await tester.pumpAndSettle();
 
@@ -176,7 +176,7 @@ void main() {
     expect(l.rememberedCategory(TxType.expense, '동네우체국'), l.txnById('a')!.category);
     expect(l.txnById('b')!.checked, isFalse);
     expect(l.txnById('c'), isNull);
-    expect(find.text('결제 알림으로 기록한 1건 확인하기'), findsOneWidget);
+    expect(find.text('자동 기록 1건 확인하기'), findsOneWidget);
 
     // 목록에서 눌러 고칠 때도 원문이 보여요
     await tester.tap(find.text('스타벅스'));
@@ -265,5 +265,31 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.text('내역을 삭제했어요.'), findsNothing);
+  });
+
+  testWidgets('‘모두 확인’을 누르면 확인 줄이 사라져요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    for (final (id, memo) in [('a', '동네김밥'), ('b', '동네상회')]) {
+      await l.saveTxn(
+        Txn(
+          id: id,
+          type: TxType.expense,
+          date: now,
+          amount: 5000,
+          accountId: l.accounts.first.id,
+          memo: memo,
+          raw: '가짜카드 $memo 5,000원 승인',
+          checked: false,
+        ),
+      );
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('자동 기록 2건 확인하기'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reviewAll')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reviewBanner')), findsNothing);
+    expect(find.text('2건을 확인했어요.'), findsOneWidget);
+    expect(l.txns.every((t) => t.checked), isTrue);
+    expect(l.txns.length, 2); // 내역은 그대로
   });
 }

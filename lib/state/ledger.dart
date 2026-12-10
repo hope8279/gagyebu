@@ -119,6 +119,16 @@ class Ledger extends ChangeNotifier {
       if (!t.checked && (!shared || t.author == author)) t,
   ]..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.createdAt.compareTo(b.createdAt));
 
+  /// ‘모두 확인’: 확인 전 자동 기록을 한꺼번에 확인한 것으로 (내용은 그대로).
+  Future<int> checkAll() async {
+    final list = toReview;
+    for (final t in list) {
+      await saveTxn(t.copyWith(checked: true));
+    }
+    if (list.isNotEmpty) goToday();
+    return list.length;
+  }
+
   /// 날짜별로 묶은 이 달의 기록 (최근 날짜가 위, 같은 날 안에서는 최근 입력이 위).
   List<MapEntry<DateTime, List<Txn>>> monthByDay({String query = ''}) {
     final q = query.trim().toLowerCase();

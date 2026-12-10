@@ -114,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// ‘결제 알림으로 기록한 n건 확인하기’ 줄.
+/// ‘자동 기록 n건 확인하기 · 모두 확인’ 줄.
 class ReviewBanner extends StatelessWidget {
   const ReviewBanner({super.key, required this.count});
   final int count;
@@ -135,9 +135,30 @@ class ReviewBanner extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '결제 알림으로 기록한 $count건 확인하기',
+                  '자동 기록 $count건 확인하기',
                   style: TextStyle(color: cs.onSecondaryContainer, fontSize: 15, fontWeight: FontWeight.w600),
                 ),
+              ),
+              TextButton(
+                key: const Key('reviewAll'),
+                style: TextButton.styleFrom(
+                  foregroundColor: cs.onSecondaryContainer,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final n = await context.read<Ledger>().checkAll();
+                  messenger
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                        content: Text('$n건을 확인했어요.'),
+                      ),
+                    );
+                },
+                child: const Text('모두 확인'),
               ),
               Icon(Icons.chevron_right, color: cs.onSecondaryContainer),
             ],

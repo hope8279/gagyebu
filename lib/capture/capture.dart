@@ -96,7 +96,12 @@ class Capturer {
     if (history == null && p.merchant.isNotEmpty) {
       final k = Ledger.merchantKey(type, p.merchant);
       for (final t in ledger.txns.reversed) {
-        if (t.checked && t.type == type && t.category.isNotEmpty && Ledger.merchantKey(t.type, t.memo) == k) {
+        // ‘기타’는 짐작이 안 된 것이라 따라가지 않아요 (모두 확인으로 확인된 것 포함)
+        if (t.checked &&
+            t.type == type &&
+            t.category.isNotEmpty &&
+            t.category != '기타' &&
+            Ledger.merchantKey(t.type, t.memo) == k) {
           history = t.category;
           break;
         }
