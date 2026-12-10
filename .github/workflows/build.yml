@@ -74,6 +74,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: android
     runs-on: ubuntu-latest
+    # 웹앱 주 주소는 Netlify. GitHub Pages 쪽 일시 오류로 전체 빌드가 실패로 표시되지 않게.
+    continue-on-error: true
     permissions:
       contents: read
       pages: write
