@@ -2,11 +2,13 @@
 #  1) 코드 검사 + 테스트
 #  2) Android APK 를 만들어 Releases 의 ‘latest’ 에 올려요 → 폰에서 바로 받기
 #  3) 아이폰용 웹앱을 GitHub Pages 에 올려요 → https://<아이디>.github.io/<저장소>/
+#  4) Netlify Secrets 가 있으면 Netlify 에도 올려요 → https://<이름>.netlify.app/
 #
 # 필요한 저장소 Secrets (Settings → Secrets and variables → Actions):
 #   SUPABASE_URL  예: https://abcd1234.supabase.co
 #   SUPABASE_KEY  Supabase 의 Publishable key (sb_publishable_...)
 #   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD  앱 서명 키 (매번 같은 서명 → 업데이트를 덮어 설치)
+#   NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID  (선택) Netlify 토큰과 App ID
 # Supabase 값이 없으면 가족 동기화 없이 혼자 쓰는 앱으로 빌드돼요.
 name: build
 
@@ -94,3 +96,34 @@ jobs:
           path: build/web
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # 같은 웹앱을 Netlify 에도 올려요 (Secrets 에 NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID 가 있을 때만).
+  # 저장소를 비공개로 바꿔도 이 주소는 계속 열려요.
+  netlify:
+    if: github.ref == 'refs/heads/main'
+    needs: android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+    steps:
+      - id: check
+        run: |
+          if [ -n "$NETLIFY_AUTH_TOKEN" ] && [ -n "$NETLIFY_SITE_ID" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Netlify Secrets 가 없어서 건너뛰어요."; fi
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.ok == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - if: steps.check.outputs.ok == 'true'
+        run: |
+          flutter pub get
+          flutter build web --release --build-number=$((100 + ${{ github.run_number }})) --base-href "/" ${{ env.DEFINES }}
+      - if: steps.check.outputs.ok == 'true'
+        run: npx --yes netlify-cli@latest deploy --prod --no-build --dir build/web --message "${{ github.sha }}"
