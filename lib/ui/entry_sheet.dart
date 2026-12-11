@@ -54,6 +54,9 @@ class _EntryFormState extends State<EntryForm> {
   late final Ledger l = context.read<Ledger>();
   late TxType type;
   late DateTime date;
+
+  /// ‘HH:mm’ (빈 문자열이면 시각 없음)
+  late String time;
   late String category;
   late String account;
   String? toAccount;
@@ -71,6 +74,7 @@ class _EntryFormState extends State<EntryForm> {
     final e = widget.existing;
     type = e?.type ?? TxType.expense;
     date = e?.date ?? widget.date ?? _defaultDate();
+    time = e?.time ?? hhmm(DateTime.now()); // 새로 적을 때는 지금 시각
     category = e?.category ?? '';
     _fixCategory();
     final ids = l.accounts.map((a) => a.id).toList();
@@ -134,6 +138,7 @@ class _EntryFormState extends State<EntryForm> {
     setState(() {
       type = t.type;
       date = t.date;
+      time = t.time;
       category = t.category;
       account = t.accountId;
       _amount.text = won(t.amount);
@@ -179,6 +184,15 @@ class _EntryFormState extends State<EntryForm> {
     if (d != null) setState(() => date = d);
   }
 
+  Future<void> _pickTime() async {
+    final parts = time.split(':');
+    final init = parts.length == 2
+        ? TimeOfDay(hour: int.tryParse(parts[0]) ?? 12, minute: int.tryParse(parts[1]) ?? 0)
+        : TimeOfDay.now();
+    final t = await showTimePicker(context: context, initialTime: init);
+    if (t != null) setState(() => time = hhmm(DateTime(2000, 1, 1, t.hour, t.minute)));
+  }
+
   Future<void> _save() async {
     final amount = parseWon(_amount.text);
     final err = amount <= 0
@@ -204,6 +218,7 @@ class _EntryFormState extends State<EntryForm> {
       recurId: e?.recurId,
       author: e?.author ?? l.author,
       raw: raw,
+      time: time,
     );
     if (t.type != TxType.transfer) unawaited(l.rememberCategory(t.type, t.memo, t.category));
     final review = widget.review;
@@ -347,22 +362,42 @@ class _EntryFormState extends State<EntryForm> {
             const SizedBox(height: 8),
             field(
               '날짜',
-              InkWell(
-                key: const Key('date'),
-                onTap: _pickDate,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Row(
-                    children: [
-                      Text(
-                        '${date.year}. ${date.month}. ${date.day}. (${weekdayOf(date)})',
-                        style: const TextStyle(fontSize: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const Key('date'),
+                      onTap: _pickDate,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          '${date.year}. ${date.month}. ${date.day}. (${weekdayOf(date)})',
+                          style: const TextStyle(fontSize: 16),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      const Spacer(),
-                      Icon(Icons.calendar_today_outlined, size: 20, color: cs.onSurfaceVariant),
-                    ],
+                    ),
                   ),
-                ),
+                  InkWell(
+                    key: const Key('time'),
+                    onTap: _pickTime,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.schedule, size: 18, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Text(
+                            time.isEmpty ? '시간' : time,
+                            style: TextStyle(fontSize: 16, color: time.isEmpty ? cs.onSurfaceVariant : null),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             field(

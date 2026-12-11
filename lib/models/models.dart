@@ -25,6 +25,9 @@ enum AccountGroup {
 /// 날짜만 다루기 위한 도우미 (시간은 버림).
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// ‘14:05’ 처럼 시:분.
+String hhmm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
 String dateKey(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -46,6 +49,7 @@ class Txn {
     this.author = '',
     this.raw = '',
     this.checked = true,
+    this.time = '',
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -69,6 +73,9 @@ class Txn {
   /// 자동 기록된 내역을 사람이 확인했는지. 직접 적은 내역은 항상 true.
   final bool checked;
 
+  /// 결제 시각 ‘HH:mm’ (모르면 빈 문자열).
+  final String time;
+
   Txn copyWith({
     TxType? type,
     DateTime? date,
@@ -78,6 +85,7 @@ class Txn {
     String? toAccountId,
     String? memo,
     bool? checked,
+    String? time,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -92,6 +100,7 @@ class Txn {
     author: author,
     raw: raw,
     checked: checked ?? this.checked,
+    time: time ?? this.time,
   );
 
   Map<String, Object?> toMap() => {
@@ -108,6 +117,7 @@ class Txn {
     'author': author,
     'raw': raw,
     'checked': checked ? 1 : 0,
+    'time': time,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -124,6 +134,7 @@ class Txn {
     author: (m['author'] as String?) ?? '',
     raw: (m['raw'] as String?) ?? '',
     checked: m['checked'] != 0 && m['checked'] != false,
+    time: (m['time'] as String?) ?? '',
   );
 }
 

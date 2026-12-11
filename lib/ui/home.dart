@@ -301,6 +301,7 @@ class TxnTile extends StatelessWidget {
     final isTr = t.type == TxType.transfer;
     final cat = isTr ? '이체' : t.category;
     var sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
+    if (t.time.isNotEmpty) sub = '${t.time} · $sub';
     if (l.shared && t.author.isNotEmpty) sub = '$sub · ${t.author}';
     return InkWell(
       onTap: () => showEntrySheet(context, existing: t),

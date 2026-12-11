@@ -156,12 +156,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1) 받은 알림 원문이 보이고, 확인 (3)
-    expect(find.text('하나카드 동네우체국 3000원 승인'), findsOneWidget);
+    expect(find.text('하나카드 동네우체국 3000원 승인', skipOffstage: false), findsOneWidget);
     expect(find.text('확인 (3)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('reviewOk')));
     await tester.pumpAndSettle();
     // 2) 건너뛰기
-    expect(find.text('하나카드 스타벅스 4500원 승인'), findsOneWidget);
+    expect(find.text('하나카드 스타벅스 4500원 승인', skipOffstage: false), findsOneWidget);
     expect(find.text('확인 (2)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('reviewSkip')));
     await tester.pumpAndSettle();
@@ -291,5 +291,34 @@ void main() {
     expect(find.text('2건을 확인했어요.'), findsOneWidget);
     expect(l.txns.every((t) => t.checked), isTrue);
     expect(l.txns.length, 2); // 내역은 그대로
+  });
+
+  testWidgets('목록에 결제 시각이 보이고, 수정 화면에서 바꿀 수 있어요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(
+        id: 't',
+        type: TxType.expense,
+        date: now,
+        amount: 8000,
+        accountId: l.accounts.first.id,
+        memo: '동네김밥',
+        time: '12:35',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12:35 · '), findsOneWidget);
+    await tester.tap(find.text('동네김밥'));
+    await tester.pumpAndSettle();
+    expect(find.text('12:35'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('time')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+    await tester.tap(find.text('취소').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('save')));
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(l.txnById('t')!.time, '12:35');
   });
 }

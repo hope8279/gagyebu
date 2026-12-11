@@ -411,6 +411,7 @@ Txn paymentToTxn(
   author: author,
   raw: cleanRaw(p.raw),
   checked: checked,
+  time: hhmm(p.time),
 );
 
 /// 보여 주기 좋게: [Web발신] 같은 꼬리표와 빈 줄을 빼요.

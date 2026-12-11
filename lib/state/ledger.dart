@@ -80,7 +80,8 @@ class Ledger extends ChangeNotifier {
   }
 
   void _sort() => txns.sort((a, b) {
-    final c = a.date.compareTo(b.date);
+    var c = a.date.compareTo(b.date);
+    if (c == 0) c = a.time.compareTo(b.time); // 시각을 모르는 내역은 그날 맨 앞(목록에선 맨 아래)
     return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
   });
 
@@ -554,11 +555,12 @@ class Ledger extends ChangeNotifier {
   // ---------- 내보내기 ----------
   String exportCsv() {
     String q(String s) => '"${s.replaceAll('"', '""')}"';
-    final rows = ['날짜,구분,분류,금액,계좌,받는 곳,메모'];
+    final rows = ['날짜,시간,구분,분류,금액,계좌,받는 곳,메모'];
     for (final t in txns) {
       rows.add(
         [
           dateKey(t.date),
+          t.time,
           t.type.label,
           q(t.category),
           t.amount,

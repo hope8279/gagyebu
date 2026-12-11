@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gagyebu/data/sqlite_store.dart';
 import 'package:gagyebu/data/store.dart';
@@ -116,7 +118,7 @@ void main() {
     final l = await emptyLedger(now);
     final t = tx(l, TxType.expense, DateTime(2026, 12, 2), 7000).copyWith(memo: '김밥, "참치"');
     await l.saveTxn(t);
-    expect(l.exportCsv().split('\n')[1], '2026-12-02,지출,"식비",7000,"급여 통장",,"김밥, ""참치"""');
+    expect(l.exportCsv().split('\n')[1], '2026-12-02,,지출,"식비",7000,"급여 통장",,"김밥, ""참치"""');
   });
 
   test('SQLite 저장소: 저장한 내용이 다시 열어도 남아요', () async {
@@ -160,5 +162,44 @@ void main() {
       ..remove('checked');
     expect(Txn.fromMap(old).checked, isTrue);
     await store.close();
+  });
+
+  test('SQLite: 결제 시각도 저장되고, 예전(v3) DB 도 업그레이드돼요', () async {
+    sqfliteFfiInit();
+    final dir = await Directory.systemTemp.createTemp('gagyebu');
+    final path = '${dir.path}/old.db';
+    // 시각 칸이 없던 예전 DB 를 흉내
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 3,
+        onCreate: (db, v) async {
+          await db.execute('''CREATE TABLE txns(
+            id TEXT PRIMARY KEY, type INTEGER NOT NULL, date TEXT NOT NULL, amount INTEGER NOT NULL,
+            category TEXT, account TEXT NOT NULL, to_account TEXT, memo TEXT, created INTEGER, recur_id TEXT, author TEXT,
+            raw TEXT, checked INTEGER)''');
+          await db.execute('''CREATE TABLE accounts(
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, initial INTEGER NOT NULL, sort INTEGER)''');
+          await db.execute('''CREATE TABLE recurring(
+            id TEXT PRIMARY KEY, type INTEGER NOT NULL, amount INTEGER NOT NULL, category TEXT,
+            account TEXT NOT NULL, to_account TEXT, memo TEXT, day INTEGER NOT NULL, next TEXT NOT NULL)''');
+          await db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
+          await db.insert('settings', {'key': 'initialized', 'value': '1'});
+          await db.insert('txns', {'id': 'old', 'type': 1, 'date': '2026-12-01', 'amount': 1000, 'account': 'x'});
+        },
+      ),
+    );
+    await old.close();
+
+    final store = SqliteStore(fileName: path, factory: databaseFactoryFfi);
+    final l = Ledger(store, clock: () => now);
+    await l.load();
+    expect(l.txnById('old')!.time, '');
+    await l.saveTxn(Txn(id: 'n', type: TxType.expense, date: now, amount: 3000, accountId: 'x', time: '14:05'));
+    final l2 = Ledger(store, clock: () => now);
+    await l2.load();
+    expect(l2.txnById('n')!.time, '14:05');
+    expect(Txn.fromMap(l2.txnById('n')!.toMap()).time, '14:05');
+    await dir.delete(recursive: true);
   });
 }

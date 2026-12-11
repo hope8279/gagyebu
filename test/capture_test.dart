@@ -149,4 +149,13 @@ void main() {
     await l2.load();
     expect(l2.rememberedCategory(TxType.expense, '동네 상회'), '식비');
   });
+
+  test('결제 시각: 알림에 있으면 그 시각, 없으면 알림이 온 시각', () async {
+    final (l, c) = await setup();
+    await c.handleText(shinhan, now: now); // 12/07 12:34
+    expect(l.txns.single.time, '12:34');
+    final r = await c.handleText('신한카드(1234)승인 홍*동 6,000원(일시불) 동네상회', now: DateTime(2026, 12, 7, 18, 5));
+    expect(r.outcome, CaptureOutcome.added);
+    expect(l.txns.firstWhere((t) => t.memo.contains('동네상회')).time, '18:05');
+  });
 }
