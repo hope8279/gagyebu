@@ -75,12 +75,17 @@ const _noise = ['[Web발신]', '[web발신]', '(광고)'];
 ///
 /// [app] 은 알림을 보낸 앱 이름이나 패키지 (예: ‘하나Pay’, com.hanaskcard...).
 /// 문자 안에 카드사 이름이 없을 때 어느 카드인지 알아내는 데 써요.
+/// ‘₩12,500’, ‘12,500 KRW’, ‘KRW 12,500’ 같은 표기를 ‘12,500원’으로 (삼성페이 등).
+String normalizeWon(String s) => s
+    .replaceAllMapped(RegExp(r'(?:₩|￦|KRW)\s*(\d[\d,]*)'), (m) => '${m[1]}원')
+    .replaceAllMapped(RegExp(r'(\d[\d,]*)\s*KRW'), (m) => '${m[1]}원');
+
 ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''}) {
   var t = text;
   for (final n in _noise) {
     t = t.replaceAll(n, ' ');
   }
-  t = t.replaceAll('\r', '').trim();
+  t = normalizeWon(t.replaceAll('\r', '')).trim();
   if (t.isEmpty || t.contains('(광고)')) return null;
 
   // 종류

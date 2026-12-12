@@ -196,4 +196,13 @@ void main() {
     // 카드사 이름만 든 대괄호는 가게가 아니에요
     expect(parsePayment('[신한카드] 승인 12,000원 김밥천국', now: DateTime(2026, 12, 9))!.merchant, isNot('신한카드'));
   });
+
+  test('₩ 표기 (삼성페이·지역화폐 앱 형식)', () {
+    final now = DateTime(2026, 12, 7, 20);
+    final a = parsePayment('결제 완료\n동네김밥에서 ₩8,000 결제했어요', now: now, app: 'Samsung Wallet com.samsung.android.spay')!;
+    expect(a.amount, 8000);
+    expect(a.merchant, '동네김밥');
+    final b = parsePayment('[가짜화폐] 결제 승인 12,500 KRW 동네상회', now: now)!;
+    expect(b.amount, 12500);
+  });
 }

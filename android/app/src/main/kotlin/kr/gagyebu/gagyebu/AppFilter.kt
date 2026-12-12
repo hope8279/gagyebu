@@ -28,6 +28,8 @@ object AppFilter {
     /** 이름으로 금융 앱 찾기. */
     private val financeLabel =
         Regex("카드|뱅크|은행|뱅킹|페이(?!스)|토스(?!트)|증권|금고|신협|농협|수협|우체국|월렛|원큐|쏠|SOL|WON|캐피탈|저축|머니|금융|" +
+            // 지역화폐·상품권 앱 (이름에 ‘카드·페이’가 없는 경우가 많아요)
+            "지역화폐|상품권|온누리|온통대전|대전사랑|e음|동백전|여민전|탐나는전|chak|" +
             "[Pp]ay\\b|PAY|[Bb]ank|BANK|[Cc]ard\\b|CARD|[Ww]allet|[Mm]oney")
 
     /** 패키지 이름으로 금융 앱 찾기 (이름이 영어 약자뿐인 앱 대비). */
@@ -38,6 +40,10 @@ object AppFilter {
         "lcacapp", "lottemembers", "paybooc", "ibk.", "kfcc", "epost", "kbank", "nhnent.payapp", "citi",
         "scbank", "dgb", "bnk", "kjbank", "jbbank", "suhyup", "kdb", "keb.", "mobilepay", "smartpay",
         "appcard", "bankpay", "hanamembers", "sinhyup", "cu.cuon", "kbinsure",
+        // 삼성페이(삼성 월렛)는 결제 알림을 앱 본체가 아닌 다른 패키지에서 보내기도 해요
+        "samsung.android.spay", "samsungpay", "samsung.android.wallet",
+        // 지역화폐 (온통대전 등)
+        "konai", "ontong", "daejeon", "gmoney", "chak", "zeropay",
     )
 
     private val labels = HashMap<String, String>()

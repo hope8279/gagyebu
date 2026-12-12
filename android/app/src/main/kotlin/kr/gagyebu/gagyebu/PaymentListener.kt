@@ -87,7 +87,8 @@ class PaymentListener : NotificationListenerService() {
     companion object {
         @Volatile var instance: PaymentListener? = null
 
-        private val amount = Regex("""\d[\d,]*\s*원""")
+        // ‘12,500원’ 외에 삼성페이 등의 ‘₩12,500’, ‘12,500 KRW’ 도
+        private val amount = Regex("""\d[\d,]*\s*(원|KRW)|[₩￦]\s*\d|KRW\s*\d""")
         private val keyword = Regex("승인|결제|입금|출금|사용|취소|이체")
 
         fun looksLikePayment(text: String): Boolean =
