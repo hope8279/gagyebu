@@ -238,6 +238,8 @@ String _clean(String s) {
   c = c
       .replaceAll(RegExp(r'\(?일시불\)?|\(?\d{1,2}\s*개월\)?|체크카드|신용카드'), ' ')
       .replaceAll(RegExp(r'[\d,]+\s*원'), ' ')
+      // ‘결제 완료’, ‘완료’ 같은 상태 말은 가게 이름이 아니에요 (삼성 월렛 ‘₩8,000 결제 완료’)
+      .replaceAll(RegExp(r'^\s*((결제|승인|사용|출금|입금)\s*)?완료\s*'), '')
       .replaceAll(RegExp(r'^\s*(결제|승인|사용|출금|입금)\s*'), '')
       .replaceAll(RegExp(r'\s*(결제|승인|사용)\s*$'), '')
       .replaceAll(RegExp(r'\s+'), ' ')

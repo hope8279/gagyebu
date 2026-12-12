@@ -205,4 +205,12 @@ void main() {
     final b = parsePayment('[가짜화폐] 결제 승인 12,500 KRW 동네상회', now: now)!;
     expect(b.amount, 12500);
   });
+
+  test('삼성 월렛 형식: 제목 ‘₩금액 결제 완료’, 본문 가게', () {
+    final now = DateTime(2026, 12, 7, 9, 30);
+    final p = parsePayment('₩8,000 결제 완료\n동네 김밥', now: now, app: 'com.samsung.android.spay')!;
+    expect(p.amount, 8000);
+    expect(p.merchant, '동네 김밥');
+    expect(parsePayment('코인 10개 (≈₩ 137)가 기다려요\n오늘이 끝나기 전 체크인하세요', now: now), isNull);
+  });
 }
