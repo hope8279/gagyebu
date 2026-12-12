@@ -37,9 +37,14 @@ class MainActivity : FlutterActivity() {
                     }.start()
                 }
                 "setApp" -> {
-                    AppFilter.set(this, call.argument<String>("pkg") ?: "", call.argument<Boolean>("on") ?: false)
+                    val pkg = call.argument<String>("pkg") ?: ""
+                    val on = call.argument<Boolean>("on") ?: false
+                    AppFilter.set(this, pkg, on)
+                    // 켠 앱의 알림이 아직 알림창에 있으면 바로 기록
+                    if (on) PaymentListener.instance?.rescan(pkg)
                     result.success(null)
                 }
+                "missed" -> result.success(AppFilter.missedTotal(this))
                 else -> result.notImplemented()
             }
         }

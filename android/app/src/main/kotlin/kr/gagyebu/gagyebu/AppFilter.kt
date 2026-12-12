@@ -27,13 +27,17 @@ object AppFilter {
 
     /** 이름으로 금융 앱 찾기. */
     private val financeLabel =
-        Regex("카드|뱅크|은행|뱅킹|페이(?!스)|토스(?!트)|증권|금고|신협|농협|우체국|월렛|[Pp]ay\\b|PAY|[Bb]ank|BANK|[Cc]ard\\b|CARD|[Ww]allet")
+        Regex("카드|뱅크|은행|뱅킹|페이(?!스)|토스(?!트)|증권|금고|신협|농협|수협|우체국|월렛|원큐|쏠|SOL|WON|캐피탈|저축|머니|금융|" +
+            "[Pp]ay\\b|PAY|[Bb]ank|BANK|[Cc]ard\\b|CARD|[Ww]allet|[Mm]oney")
 
     /** 패키지 이름으로 금융 앱 찾기 (이름이 영어 약자뿐인 앱 대비). */
     private val financePackage = listOf(
         "kbcard", "kbstar", "shcard", "shinhan", "hanaskcard", "hanacard", "kebhana", "hanabank",
         "wooricard", "wooribank", "lottecard", "samsungcard", "hyundaicard", "bccard", "nonghyup",
         "nhallone", "kakaobank", "kakaopay", "republica.toss", "payco", "naverfin", "spay",
+        "lcacapp", "lottemembers", "paybooc", "ibk.", "kfcc", "epost", "kbank", "nhnent.payapp", "citi",
+        "scbank", "dgb", "bnk", "kjbank", "jbbank", "suhyup", "kdb", "keb.", "mobilepay", "smartpay",
+        "appcard", "bankpay", "hanamembers", "sinhyup", "cu.cuon", "kbinsure",
     )
 
     private val labels = HashMap<String, String>()
@@ -51,6 +55,29 @@ object AppFilter {
     fun isFinance(ctx: Context, pkg: String): Boolean =
         financePackage.any { pkg.contains(it) } || financeLabel.containsMatchIn(label(ctx, pkg))
 
+    private const val MISSED = "missed"
+
+    /** 꺼진 앱이 결제처럼 보이는 알림을 보냈어요: 앱 이름과 횟수만 남겨요. */
+    @Synchronized
+    fun recordMissed(ctx: Context, pkg: String) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val m = try { JSONObject(p.getString(MISSED, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        m.put(pkg, m.optInt(pkg) + 1)
+        p.edit().putString(MISSED, m.toString()).apply()
+    }
+
+    private fun missed(ctx: Context): JSONObject = try {
+        JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(MISSED, "{}") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+
+    /** 아직 꺼져 있는 앱에서 놓친 결제 알림 수 (자산 탭 안내용). */
+    fun missedTotal(ctx: Context): Int {
+        val m = missed(ctx)
+        var n = 0
+        for (k in m.keys()) if (!allowed(ctx, k)) n += m.optInt(k)
+        return n
+    }
+
     private fun choices(ctx: Context): JSONObject = try {
         JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "{}") ?: "{}")
     } catch (e: Exception) { JSONObject() }
@@ -65,7 +92,11 @@ object AppFilter {
     @Synchronized
     fun set(ctx: Context, pkg: String, on: Boolean) {
         val c = choices(ctx).put(pkg, on)
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, c.toString()).apply()
+        val m = missed(ctx).apply { remove(pkg) } // 직접 정했으니 놓친 숫자는 지워요
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, c.toString())
+            .putString(MISSED, m.toString())
+            .apply()
     }
 
     /**
@@ -76,6 +107,7 @@ object AppFilter {
         val pm = ctx.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val c = choices(ctx)
+        val miss = missed(ctx)
         val out = ArrayList<Map<String, Any>>()
         val seen = HashSet<String>()
         for (ri in pm.queryIntentActivities(intent, 0)) {
@@ -86,7 +118,7 @@ object AppFilter {
                 isFinance(ctx, pkg) -> "finance"
                 else -> "other"
             }
-            if (!all && kind == "other" && !c.has(pkg)) continue
+            if (!all && kind == "other" && !c.has(pkg) && !miss.has(pkg)) continue
             val label = ri.loadLabel(pm).toString()
             labels[pkg] = label
             out.add(
@@ -95,11 +127,35 @@ object AppFilter {
                     "label" to label,
                     "kind" to kind,
                     "enabled" to allowed(ctx, pkg),
+                    "missed" to miss.optInt(pkg),
                     "icon" to icon(ri.loadIcon(pm)),
                 )
             )
         }
-        out.sortWith(compareBy({ kindOrder(it["kind"] as String) }, { it["label"] as String }))
+        // 홈 화면 아이콘이 없는 앱이라도 결제 알림을 보냈으면 목록에 넣어요
+        for (pkg in miss.keys()) {
+            if (pkg in seen) continue
+            val info = try { pm.getApplicationInfo(pkg, 0) } catch (e: Exception) { continue }
+            seen.add(pkg)
+            out.add(
+                mapOf(
+                    "pkg" to pkg,
+                    "label" to pm.getApplicationLabel(info).toString(),
+                    "kind" to (if (isSms(ctx, pkg)) "sms" else if (isFinance(ctx, pkg)) "finance" else "other"),
+                    "enabled" to allowed(ctx, pkg),
+                    "missed" to miss.optInt(pkg),
+                    "icon" to icon(pm.getApplicationIcon(info)),
+                )
+            )
+        }
+        // 놓친 알림이 있는 꺼진 앱을 맨 위로
+        out.sortWith(
+            compareBy(
+                { if ((it["missed"] as Int) > 0 && it["enabled"] == false) 0 else 1 },
+                { kindOrder(it["kind"] as String) },
+                { it["label"] as String },
+            )
+        )
         return out
     }
 

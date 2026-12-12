@@ -21,6 +21,9 @@ class AndroidCapture extends ChangeNotifier {
   /// 알림 접근이 허용돼 있는지.
   bool enabled = false;
 
+  /// 꺼진 앱에서 놓친 결제 알림 수 (‘알림 설정에서 켜 주세요’ 안내용).
+  int missed = 0;
+
   /// 방금 들어온 결과 (화면에 ‘자동으로 n건 추가’ 알림용).
   void Function(List<CaptureResult>)? onResults;
 
@@ -46,6 +49,7 @@ class AndroidCapture extends ChangeNotifier {
     } catch (_) {
       enabled = false;
     }
+    await refreshMissed(notify: false);
     notifyListeners();
     await drain();
   }
@@ -84,7 +88,21 @@ class AndroidCapture extends ChangeNotifier {
     return [for (final m in r.cast<Map>()) CaptureApp.fromMap(m)];
   }
 
-  Future<void> setApp(String pkg, bool on) => _ch.invokeMethod('setApp', {'pkg': pkg, 'on': on});
+  Future<void> setApp(String pkg, bool on) async {
+    await _ch.invokeMethod('setApp', {'pkg': pkg, 'on': on});
+    await refreshMissed();
+    if (on) await drain(); // 켠 앱의 알림이 알림창에 남아 있었으면 바로 기록돼요
+  }
+
+  Future<void> refreshMissed({bool notify = true}) async {
+    if (!supported) return;
+    try {
+      missed = await _ch.invokeMethod<int>('missed') ?? 0;
+    } catch (_) {
+      missed = 0;
+    }
+    if (notify) notifyListeners();
+  }
 
   Future<void> openSettings() => _ch.invokeMethod('openSettings');
   Future<void> openAppInfo() => _ch.invokeMethod('openAppInfo');
@@ -119,7 +137,14 @@ Future<({int count, String last})?> takeUnseenFrom(LedgerStore store) async {
 
 /// 알림을 볼지 고르는 앱 하나.
 class CaptureApp {
-  CaptureApp({required this.pkg, required this.label, required this.kind, required this.enabled, this.icon});
+  CaptureApp({
+    required this.pkg,
+    required this.label,
+    required this.kind,
+    required this.enabled,
+    this.icon,
+    this.missed = 0,
+  });
 
   factory CaptureApp.fromMap(Map m) => CaptureApp(
     pkg: m['pkg'] as String,
@@ -127,6 +152,7 @@ class CaptureApp {
     kind: (m['kind'] as String?) ?? 'other',
     enabled: (m['enabled'] as bool?) ?? false,
     icon: m['icon'] as Uint8List?,
+    missed: (m['missed'] as int?) ?? 0,
   );
 
   final String pkg;
@@ -136,4 +162,7 @@ class CaptureApp {
   final String kind;
   bool enabled;
   final Uint8List? icon;
+
+  /// 꺼져 있는 동안 놓친 결제처럼 보이는 알림 수
+  int missed;
 }

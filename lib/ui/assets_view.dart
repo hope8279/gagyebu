@@ -401,6 +401,15 @@ class _AutoCaptureCard extends StatelessWidget {
                   : '‘켜기’ → 목록에서 ‘나의 가계부’ → 허용. 회색으로 막혀 있으면 아래 ‘앱 정보’에서 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.',
               style: TextStyle(color: muted, fontSize: 14, height: 1.5),
             ),
+            if (c.enabled && c.missed > 0)
+              Padding(
+                key: const Key('missedHint'),
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '꺼져 있는 앱에서 온 결제 알림 ${c.missed}건을 놓쳤어요. ‘알림 설정’에서 그 앱을 켜 주세요.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 14, height: 1.5),
+                ),
+              ),
             Row(
               children: [
                 if (!c.enabled)

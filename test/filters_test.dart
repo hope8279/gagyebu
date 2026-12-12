@@ -6,6 +6,7 @@ import 'package:gagyebu/capture/android_capture.dart';
 import 'package:gagyebu/capture/capture.dart';
 import 'package:gagyebu/capture/filters.dart';
 import 'package:gagyebu/data/store.dart';
+import 'package:gagyebu/main.dart';
 import 'package:gagyebu/state/ledger.dart';
 import 'package:gagyebu/ui/capture_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,6 +100,7 @@ void main() {
           return [
             {'pkg': 'com.example.sms', 'label': '메시지', 'kind': 'sms', 'enabled': true},
             {'pkg': 'com.example.card', 'label': '가짜카드', 'kind': 'finance', 'enabled': true},
+            {'pkg': 'com.example.newbank', 'label': '새동네', 'kind': 'other', 'enabled': false, 'missed': 2},
             if (a!['all'] == true) {'pkg': 'com.example.talk', 'label': '수다톡', 'kind': 'other', 'enabled': false},
           ];
         case 'setApp':
@@ -123,6 +125,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('가짜카드'), findsOneWidget);
+    // 꺼진 앱이 결제 알림을 보냈으면 알려 줘요
+    expect(find.text('결제처럼 보이는 알림 2건을 놓쳤어요. 켜 주세요.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('app-com.example.newbank')));
+    await tester.pumpAndSettle();
+    expect(set['com.example.newbank'], isTrue);
+    expect(find.textContaining('놓쳤어요'), findsNothing);
+
     await tester.tap(find.byKey(const Key('app-com.example.card')));
     await tester.pumpAndSettle();
     expect(set['com.example.card'], isFalse);
@@ -143,5 +152,33 @@ void main() {
     await tester.tap(find.text('저장'));
     await tester.pumpAndSettle();
     expect((await CaptureFilters.load(store)).phrases, contains('포인트;적립'));
+  });
+
+  testWidgets('자산 탭: 꺼진 앱에서 결제 알림을 놓쳤으면 알려 줘요', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const ch = MethodChannel('gagyebu/capture');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
+      switch (call.method) {
+        case 'isEnabled':
+          return true;
+        case 'drain':
+          return '[]';
+        case 'missed':
+          return 3;
+      }
+      return null;
+    });
+    final l = Ledger(MemoryStore());
+    await l.load();
+    final c = AndroidCapture(Capturer(l), supported: true);
+    await c.init();
+    await tester.pumpWidget(GagyebuApp(ledger: l, capture: c));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('자산'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('missedHint')), findsOneWidget);
+    expect(find.textContaining('3건을 놓쳤어요'), findsOneWidget);
   });
 }

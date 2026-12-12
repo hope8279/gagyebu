@@ -9,17 +9,19 @@ import '../state/ledger.dart';
 Future<void> openCaptureSettings(BuildContext context) {
   final ledger = context.read<Ledger>();
   final capture = context.read<AndroidCapture>();
-  return Navigator.of(context).push(
-    MaterialPageRoute(
-      builder: (_) => MultiProvider(
-        providers: [
-          ChangeNotifierProvider.value(value: ledger),
-          ChangeNotifierProvider.value(value: capture),
-        ],
-        child: const CaptureSettingsScreen(),
-      ),
-    ),
-  );
+  return Navigator.of(context)
+      .push(
+        MaterialPageRoute(
+          builder: (_) => MultiProvider(
+            providers: [
+              ChangeNotifierProvider.value(value: ledger),
+              ChangeNotifierProvider.value(value: capture),
+            ],
+            child: const CaptureSettingsScreen(),
+          ),
+        ),
+      )
+      .then((_) => capture.refreshMissed());
 }
 
 class CaptureSettingsScreen extends StatelessWidget {
@@ -75,7 +77,10 @@ class _AppsTabState extends State<_AppsTab> {
   }
 
   Future<void> _toggle(CaptureApp a, bool on) async {
-    setState(() => a.enabled = on);
+    setState(() {
+      a.enabled = on;
+      a.missed = 0;
+    });
     await _c.setApp(a.pkg, on);
   }
 
@@ -174,7 +179,14 @@ class _AppsTabState extends State<_AppsTab> {
                 key: Key('app-${a.pkg}'),
                 secondary: _AppIcon(a),
                 title: Text(a.label),
-                subtitle: a.kind == 'sms' ? const Text('문자') : null,
+                subtitle: !a.enabled && a.missed > 0
+                    ? Text(
+                        '결제처럼 보이는 알림 ${a.missed}건을 놓쳤어요. 켜 주세요.',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      )
+                    : a.kind == 'sms'
+                    ? const Text('문자')
+                    : null,
                 value: a.enabled,
                 onChanged: (v) => _toggle(a, v),
               ),

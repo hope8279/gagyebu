@@ -24,10 +24,16 @@ class PaymentListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
-        // ‘금융 앱 알림’에서 꺼진 앱이면 내용을 읽지 않고 바로 버려요
-        if (!AppFilter.allowed(this, sbn.packageName)) return
         val n = sbn.notification ?: return
         val extras = n.extras ?: return
+        // ‘금융 앱 알림’에서 꺼진 앱: 저장하지 않고 버려요.
+        // 다만 결제처럼 보이면 ‘놓친 알림 n건’ 숫자만 남겨서 켜 달라고 알려 줘요 (내용은 남기지 않음).
+        if (!AppFilter.allowed(this, sbn.packageName)) {
+            val peek = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TEXT)
+                .joinToString("\n") { extras.getCharSequence(it)?.toString().orEmpty() }
+            if (looksLikePayment(peek)) AppFilter.recordMissed(this, sbn.packageName)
+            return
+        }
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
 
         // 문자가 여러 통 묶인 알림은 한 통씩 따로 꺼내요
@@ -64,7 +70,23 @@ class PaymentListener : NotificationListenerService() {
         }
     }
 
+    override fun onListenerConnected() {
+        instance = this
+    }
+
+    override fun onListenerDisconnected() {
+        if (instance === this) instance = null
+    }
+
+    /** 방금 켠 앱의 알림 중 아직 알림창에 남아 있는 걸 다시 읽어요 (같은 알림은 두 번 들어가지 않아요). */
+    fun rescan(pkg: String) {
+        val list = try { activeNotifications } catch (e: Exception) { null } ?: return
+        for (sbn in list) if (sbn.packageName == pkg) onNotificationPosted(sbn)
+    }
+
     companion object {
+        @Volatile var instance: PaymentListener? = null
+
         private val amount = Regex("""\d[\d,]*\s*원""")
         private val keyword = Regex("승인|결제|입금|출금|사용|취소|이체")
 
