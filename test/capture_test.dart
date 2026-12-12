@@ -158,4 +158,39 @@ void main() {
     expect(r.outcome, CaptureOutcome.added);
     expect(l.txns.firstWhere((t) => t.memo.contains('동네상회')).time, '18:05');
   });
+
+  group('다른 앱이 같은 결제를 30초 안에 또 알려 주면 하나로', () {
+    const wallet = 'com.samsung.android.spay';
+    const hana = 'com.hanaskcard.paypro';
+    test('합치고 가게 이름·카드사 계좌·원문을 채워요', () async {
+      final (l, c) = await setup();
+      final before = l.txns.length;
+      final r1 = await c.handleText('₩8,000 결제 완료\n동네 김밥', now: DateTime(2026, 12, 7, 12, 0, 50), app: wallet);
+      expect(r1.outcome, CaptureOutcome.added);
+      final r2 = await c.handleText('하나카드 승인 8,000원 동네김밥', now: DateTime(2026, 12, 7, 12, 1, 10), app: hana);
+      expect(r2.outcome, CaptureOutcome.duplicate);
+      expect(l.txns.length, before + 1);
+      final t = l.txns.firstWhere((x) => x.id == r1.txn!.id);
+      expect(t.memo, '동네 김밥');
+      expect(l.accounts.firstWhere((a) => a.id == t.accountId).name, contains('하나'));
+      expect(t.raw, contains('₩8,000'));
+      expect(t.raw, contains('하나카드 승인'));
+    });
+    test('30초가 넘으면 따로 기록해요', () async {
+      final (l, c) = await setup();
+      final before = l.txns.length;
+      await c.handleText('₩8,000 결제 완료\n동네 김밥', now: DateTime(2026, 12, 7, 12, 0, 50), app: wallet);
+      final r = await c.handleText('하나카드 승인 8,000원 동네김밥', now: DateTime(2026, 12, 7, 12, 1, 25), app: hana);
+      expect(r.outcome, CaptureOutcome.added);
+      expect(l.txns.length, before + 2);
+    });
+    test('같은 앱이 다시 알려 주면 진짜 두 번 결제한 것으로 봐요', () async {
+      final (l, c) = await setup();
+      final before = l.txns.length;
+      await c.handleText('₩4,500 결제 완료\n동네 카페', now: DateTime(2026, 12, 7, 12, 0, 50), app: wallet);
+      final r = await c.handleText('₩4,500 결제 완료\n동네 카페', now: DateTime(2026, 12, 7, 12, 1, 5), app: wallet);
+      expect(r.outcome, CaptureOutcome.added);
+      expect(l.txns.length, before + 2);
+    });
+  });
 }

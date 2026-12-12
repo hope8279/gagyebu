@@ -86,6 +86,7 @@ class Txn {
     String? memo,
     bool? checked,
     String? time,
+    String? raw,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -98,7 +99,7 @@ class Txn {
     createdAt: createdAt,
     recurId: recurId,
     author: author,
-    raw: raw,
+    raw: raw ?? this.raw,
     checked: checked ?? this.checked,
     time: time ?? this.time,
   );

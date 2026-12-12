@@ -22,11 +22,16 @@ class Capturer {
   Capturer(this.ledger);
   final Ledger ledger;
   List<String>? _seen;
+  List<Map<String, dynamic>>? _recent;
   CaptureFilters? _filters;
+
+  /// 다른 앱이 같은 결제를 이만큼 안에 또 알려 주면 하나로 합쳐요 (예: 삼성 월렛 + 카드사 앱).
+  static const mergeWindow = Duration(seconds: 30);
 
   /// 다른 곳(백그라운드 기록 / 화면 / 설정)이 바꿨을 수 있으니 다시 읽게 해요.
   void forgetCache() {
     _seen = null;
+    _recent = null;
     _filters = null;
   }
 
@@ -45,18 +50,75 @@ class Capturer {
     await ledger.store.setSetting('capture.seen', jsonEncode(seen));
   }
 
+  Future<List<Map<String, dynamic>>> _recentList() async {
+    if (_recent != null) return _recent!;
+    final s = await ledger.store.getSetting('capture.recent');
+    return _recent = s == null || s.isEmpty
+        ? <Map<String, dynamic>>[]
+        : (jsonDecode(s) as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<void> _rememberRecent(Txn t, ParsedPayment p, DateTime at, String app) async {
+    final list = await _recentList();
+    list.add({'id': t.id, 'kind': p.kind.name, 'amount': p.amount, 'at': at.millisecondsSinceEpoch, 'app': app});
+    final cut = at.subtract(const Duration(minutes: 10)).millisecondsSinceEpoch;
+    list.removeWhere((e) => (e['at'] as int) < cut);
+    if (list.length > 30) list.removeRange(0, list.length - 30);
+    await ledger.store.setSetting('capture.recent', jsonEncode(list));
+  }
+
+  /// 30초 안에 다른 앱이 알려 준 같은 금액의 자동 기록.
+  Future<Txn?> _sameFromOtherApp(ParsedPayment p, DateTime at, String app) async {
+    for (final e in (await _recentList()).reversed) {
+      if (e['kind'] != p.kind.name || e['amount'] != p.amount || e['app'] == app) continue;
+      final diff = (at.millisecondsSinceEpoch - (e['at'] as int)).abs();
+      if (diff > mergeWindow.inMilliseconds) continue;
+      final t = ledger.txns.where((x) => x.id == e['id']).firstOrNull;
+      if (t != null) return t;
+    }
+    return null;
+  }
+
+  /// 먼저 기록된 내역에 빠진 정보(가게 이름, 카드사 계좌)를 채우고 원문을 덧붙여요.
+  Future<Txn> _merge(Txn t, ParsedPayment p) async {
+    var memo = t.memo;
+    if (memo.trim().isEmpty && p.merchant.isNotEmpty) memo = p.merchant;
+    var accountId = t.accountId;
+    if (p.source.isNotEmpty) {
+      final cur = ledger.accounts.where((a) => a.id == t.accountId).firstOrNull;
+      final key = p.source.replaceAll(RegExp(r'카드$|뱅크$'), '').replaceAll('KB', '').trim();
+      if (cur == null || !(cur.name.contains(key) || cur.name.contains(p.source))) accountId = await accountFor(p);
+    }
+    final raw = [t.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
+    var category = t.category;
+    if ((category.isEmpty || category == '기타') && memo != t.memo) {
+      category = guessCategory(memo, p.kind, history: ledger.rememberedCategory(t.type, memo));
+    }
+    final m = t.copyWith(memo: memo, accountId: accountId, raw: raw, category: category);
+    await ledger.saveTxn(m);
+    return m;
+  }
+
   Future<CaptureResult> handleText(String text, {DateTime? now, String app = '', String title = ''}) async {
     if ((await filters()).blockedBy(text, title: title, app: app) != null) {
       return CaptureResult(CaptureOutcome.blocked);
     }
     final p = parsePayment(text, now: now ?? DateTime.now(), app: app);
     if (p == null) return CaptureResult(CaptureOutcome.ignored);
-    return handle(p);
+    return handle(p, at: now ?? DateTime.now(), app: app);
   }
 
-  Future<CaptureResult> handle(ParsedPayment p) async {
+  /// [at] 은 알림이 온 시각, [app] 은 보낸 앱 (자동 기록일 때만).
+  Future<CaptureResult> handle(ParsedPayment p, {DateTime? at, String app = ''}) async {
     final seen = await _seenKeys();
     if (seen.contains(p.dedupeKey)) return CaptureResult(CaptureOutcome.duplicate);
+    if (at != null && p.kind != PayKind.cancel) {
+      final same = await _sameFromOtherApp(p, at, app);
+      if (same != null) {
+        await _remember(p.dedupeKey);
+        return CaptureResult(CaptureOutcome.duplicate, await _merge(same, p));
+      }
+    }
     await _remember(p.dedupeKey);
 
     if (p.kind == PayKind.cancel) {
@@ -68,6 +130,7 @@ class Capturer {
 
     final t = await toTxn(p, checked: false);
     await ledger.saveTxn(t);
+    if (at != null) await _rememberRecent(t, p, at, app);
     await queuePush(ledger, t);
     return CaptureResult(CaptureOutcome.added, t);
   }
