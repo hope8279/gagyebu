@@ -172,7 +172,7 @@ String _merchant(String t, RegExpMatch? tm) {
       if (!line.contains('/') || line.split('/').length < 3) continue;
       for (final part in line.split('/')) {
         final c = _clean(part);
-        if (c.isEmpty || _amountRe.hasMatch(part) || _timeRe.hasMatch(part) || _isCardInfo(part)) continue;
+        if (c.isEmpty || _amountRe.hasMatch(part) || _timeRe.hasMatch(part) || _isCardInfo(c)) continue;
         pick = c;
         break;
       }
@@ -235,6 +235,10 @@ String _clean(String s) {
   // 누적·잔액 등 뒤쪽 정보는 버려요
   final cut = RegExp(r'(총?누적|잔액|잔여|한도|적립|포인트)').firstMatch(c);
   if (cut != null) c = c.substring(0, cut.start);
+  // 회사 꼬리표: ‘(주)’, ‘㈜’, ‘주식회사’, 그리고 ‘가게_OO페이’ 처럼 붙은 결제 수단
+  c = c
+      .replaceAll(RegExp(r'\((주|유|사|재)\)|㈜|주식회사'), ' ')
+      .replaceAllMapped(RegExp(r'([가-힣A-Za-z0-9)])_\S*(페이|[Pp]ay|PAY)(?=\s|/|$)'), (m) => m[1]!);
   c = c
       .replaceAll(RegExp(r'\(?일시불\)?|\(?\d{1,2}\s*개월\)?|체크카드|신용카드'), ' ')
       .replaceAll(RegExp(r'[\d,]+\s*원'), ' ')
@@ -341,6 +345,7 @@ String guessCategory(String merchant, PayKind kind, {String? history}) {
   if (any([
     '배달의민족',
     '배민',
+    '우아한형제들',
     '요기요',
     '쿠팡이츠',
     '식당',

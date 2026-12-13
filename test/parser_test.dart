@@ -213,4 +213,15 @@ void main() {
     expect(p.merchant, '동네 김밥');
     expect(parsePayment('코인 10개 (≈₩ 137)가 기다려요\n오늘이 끝나기 전 체크인하세요', now: now), isNull);
   });
+
+  test('회사 꼬리표·결제 수단이 붙은 가게 이름은 짧게', () {
+    final now = DateTime(2026, 12, 7, 20);
+    final a = parsePayment('(결제) 12,340원\n(주)동네상사_가짜페이 / 신용(일시불,1*2*) / 12.07 15:34 / 누적이용금액 987,654원', now: now)!;
+    expect(a.merchant, '동네상사');
+    expect(a.amount, 12340);
+    final b = parsePayment('(결제) 5,000원\n주식회사 알뜰상회 / 신용(일시불,1*2*) / 12.07 15:34', now: now)!;
+    expect(b.merchant, '알뜰상회');
+    final c = parsePayment('(결제) 5,000원\n㈜동네마트_Npay / 신용(일시불,1*2*) / 12.07 15:34', now: now)!;
+    expect(c.merchant, '동네마트');
+  });
 }
