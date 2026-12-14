@@ -102,7 +102,9 @@ jobs:
   # 같은 웹앱을 Netlify 에도 올려요 (Secrets 에 NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID 가 있을 때만).
   # 저장소를 비공개로 바꿔도 이 주소는 계속 열려요.
   netlify:
-    if: github.ref == 'refs/heads/main'
+    # 당분간 쉬어요 (지금은 GitHub Pages 를 씀). 다시 켜려면 저장소 Settings → Secrets and variables
+    # → Actions → Variables 에 DEPLOY_NETLIFY = true 를 넣으면 돼요.
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_NETLIFY == 'true'
     needs: android
     runs-on: ubuntu-latest
     permissions:
