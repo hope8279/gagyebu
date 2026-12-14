@@ -269,11 +269,32 @@ const incomeCategories = [
 
 const transferColor = Color(0xFF8A9096);
 
-List<Category> categoriesFor(TxType t) => switch (t) {
-  TxType.income => incomeCategories,
-  TxType.expense => expenseCategories,
-  TxType.transfer => const [],
-};
+/// 직접 추가한 분류 (가족과 같이 써요). [Ledger] 가 채워요.
+final customCategories = <TxType, List<Category>>{TxType.expense: [], TxType.income: []};
+
+/// 직접 추가한 분류에 차례로 쓰는 색.
+const customPalette = [
+  Color(0xFF0091C2),
+  Color(0xFFC2185B),
+  Color(0xFF7CB342),
+  Color(0xFF8E24AA),
+  Color(0xFFF4511E),
+  Color(0xFF00897B),
+  Color(0xFF5D4037),
+  Color(0xFF3949AB),
+];
+
+/// 기본 분류 + 직접 추가한 분류 (‘기타’는 늘 맨 끝).
+List<Category> categoriesFor(TxType t) {
+  final base = switch (t) {
+    TxType.income => incomeCategories,
+    TxType.expense => expenseCategories,
+    TxType.transfer => const <Category>[],
+  };
+  final extra = customCategories[t] ?? const [];
+  if (base.isEmpty || extra.isEmpty) return base;
+  return [...base.take(base.length - 1), ...extra, base.last];
+}
 
 Color categoryColor(TxType t, String name) {
   for (final c in categoriesFor(t)) {

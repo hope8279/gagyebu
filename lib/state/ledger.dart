@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/painting.dart' show Color;
 
 import '../data/sample.dart';
@@ -70,6 +70,7 @@ class Ledger extends ChangeNotifier {
     recurring = await store.loadRecurring();
     budget = int.tryParse(await store.getSetting('budget') ?? '') ?? 0;
     catMemory = await _loadCatMemory();
+    await _loadCustomCats();
     hasSample = await store.getSetting('sample') == '1';
     month = DateTime(today.year, today.month);
     selectedDay = today;
@@ -367,6 +368,7 @@ class Ledger extends ChangeNotifier {
     'account' => accountById(id)?.toMap(),
     'recurring' => recurringById(id)?.toMap(),
     'setting' when id == 'budget' => {'value': '$budget'},
+    'setting' when id == 'categories' => _customCatsJson(),
     // 서버는 txn·account·recurring·setting 만 받아요 → 분류 기억은 setting 의 ‘catmem:가게’ 로
     'setting' when id.startsWith(catMemPrefix) =>
       catMemory[id.substring(catMemPrefix.length)] == null
@@ -381,6 +383,7 @@ class Ledger extends ChangeNotifier {
     for (final t in txns) ('txn', t.id),
     for (final r in recurring) ('recurring', r.id),
     ('setting', 'budget'),
+    if (customCategories.values.any((l) => l.isNotEmpty)) ('setting', 'categories'),
     for (final k in catMemory.keys) ('setting', '$catMemPrefix$k'),
   ];
 
@@ -431,6 +434,9 @@ class Ledger extends ChangeNotifier {
             catMemory[k] = c;
           }
           await _saveCatMemory();
+        case 'setting' when r.id == 'categories':
+          _setCustomCats(r.deleted ? null : data);
+          await store.setSetting('categories', jsonEncode(_customCatsJson()));
         case 'setting':
           if (r.id == 'budget' && data != null) {
             budget = int.tryParse('${data['value']}') ?? budget;
@@ -450,9 +456,61 @@ class Ledger extends ChangeNotifier {
     recurring = await store.loadRecurring();
     budget = int.tryParse(await store.getSetting('budget') ?? '') ?? budget;
     catMemory = await _loadCatMemory();
+    await _loadCustomCats();
     _sort();
     notifyListeners();
   }
+
+  // ---------- 직접 추가한 분류 ----------
+  Map<String, Object?> _customCatsJson() => {
+    for (final t in [TxType.expense, TxType.income])
+      t.name: [
+        for (final c in customCategories[t]!) {'name': c.name, 'color': c.color.toARGB32()},
+      ],
+  };
+
+  void _setCustomCats(Map<String, Object?>? data) {
+    for (final t in [TxType.expense, TxType.income]) {
+      final list = (data?[t.name] as List?) ?? const [];
+      customCategories[t] = [
+        for (final m in list.cast<Map>())
+          Category('${m['name']}', Color((m['color'] as num?)?.toInt() ?? customPalette.first.toARGB32())),
+      ];
+    }
+  }
+
+  Future<void> _loadCustomCats() async {
+    try {
+      final s = await store.getSetting('categories');
+      _setCustomCats(s == null || s.isEmpty ? null : (jsonDecode(s) as Map).cast<String, Object?>());
+    } catch (_) {
+      _setCustomCats(null);
+    }
+  }
+
+  Future<void> _saveCustomCats() async {
+    await store.setSetting('categories', jsonEncode(_customCatsJson()));
+    _touch('setting', 'categories');
+    notifyListeners();
+  }
+
+  /// 분류를 추가해요. 이미 있는 이름이면 false.
+  Future<bool> addCategory(TxType type, String name) async {
+    final n = name.trim();
+    if (n.isEmpty || type == TxType.transfer || categoriesFor(type).any((c) => c.name == n)) return false;
+    final list = customCategories[type]!;
+    list.add(Category(n, customPalette[list.length % customPalette.length]));
+    await _saveCustomCats();
+    return true;
+  }
+
+  /// 직접 추가한 분류를 지워요. 이미 이 분류로 적은 내역은 그대로 남아요.
+  Future<void> removeCategory(TxType type, String name) async {
+    customCategories[type]!.removeWhere((c) => c.name == name);
+    await _saveCustomCats();
+  }
+
+  bool isCustomCategory(TxType type, String name) => customCategories[type]?.any((c) => c.name == name) ?? false;
 
   // ---------- 가게별 분류 기억 ----------
   Future<Map<String, String>> _loadCatMemory() async {
@@ -495,6 +553,8 @@ class Ledger extends ChangeNotifier {
     await store.setSetting('budget', '0');
     catMemory = {};
     await _saveCatMemory();
+    _setCustomCats(null);
+    await store.setSetting('categories', '');
     await _reload(sample: false);
   }
 

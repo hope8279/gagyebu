@@ -321,4 +321,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(l.txnById('t')!.time, '12:35');
   });
+
+  testWidgets('분류 추가하고 길게 눌러 지우기', (tester) async {
+    addTearDown(() => customCategories.updateAll((_, v) => []));
+    final l = await pumpApp(tester, empty: true);
+    await tester.tap(find.byKey(const Key('add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('addCategory')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('newCategory')), '육아');
+    await tester.tap(find.byKey(const Key('addCategoryOk')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('amount')), '9000');
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(l.txns.single.category, '육아');
+    expect(categoriesFor(TxType.expense).map((c) => c.name), contains('육아'));
+
+    // 같은 이름은 또 추가되지 않아요
+    expect(await l.addCategory(TxType.expense, '육아'), isFalse);
+
+    // 지워도 이미 적은 내역은 ‘육아’ 그대로
+    await tester.tap(find.byKey(const Key('add')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '육아'));
+    await tester.longPress(find.widgetWithText(ChoiceChip, '육아'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('removeCategoryOk')));
+    await tester.pumpAndSettle();
+    expect(categoriesFor(TxType.expense).map((c) => c.name), isNot(contains('육아')));
+    expect(l.txns.single.category, '육아');
+  });
 }

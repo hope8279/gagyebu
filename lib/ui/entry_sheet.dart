@@ -91,7 +91,71 @@ class _EntryFormState extends State<EntryForm> {
 
   void _fixCategory() {
     final cats = categoriesFor(type);
-    if (cats.isNotEmpty && !cats.any((c) => c.name == category)) category = cats.first.name;
+    // 지운 분류로 적은 내역을 열었으면 그 분류를 그대로 둬요
+    final keep =
+        category.isNotEmpty &&
+        widget.existing != null &&
+        widget.existing!.type == type &&
+        widget.existing!.category == category;
+    if (cats.isNotEmpty && !keep && !cats.any((c) => c.name == category)) category = cats.first.name;
+  }
+
+  Future<void> _addCategory() async {
+    final ctl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(type == TxType.income ? '수입 분류 추가' : '지출 분류 추가'),
+        content: TextField(
+          key: const Key('newCategory'),
+          controller: ctl,
+          autofocus: true,
+          maxLength: 10,
+          decoration: const InputDecoration(hintText: '예: 반려동물, 육아, 자동차'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('취소')),
+          FilledButton(
+            key: const Key('addCategoryOk'),
+            onPressed: () => Navigator.pop(ctx, ctl.text),
+            child: const Text('추가'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    final ok = await l.addCategory(type, name);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => category = name.trim());
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('‘${name.trim()}’ 분류는 이미 있어요')));
+    }
+  }
+
+  Future<void> _removeCategory(String name) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('‘$name’ 분류를 지울까요?'),
+        content: const Text('이 분류로 적은 내역은 그대로 남아요. 목록에서만 빠져요.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+          FilledButton(
+            key: const Key('removeCategoryOk'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('지우기'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    await l.removeCategory(type, name);
+    if (!mounted) return;
+    setState(() {
+      if (category == name) category = categoriesFor(type).first.name;
+    });
   }
 
   @override
@@ -313,7 +377,11 @@ class _EntryFormState extends State<EntryForm> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final cats = categoriesFor(type);
+    final cats = [
+      ...categoriesFor(type),
+      if (type != TxType.transfer && category.isNotEmpty && !categoriesFor(type).any((c) => c.name == category))
+        Category(category, transferColor),
+    ];
     final accountItems = [for (final a in l.accounts) DropdownMenuItem(value: a.id, child: Text(a.name))];
     final ids = l.accounts.map((a) => a.id).toSet();
     final label = TextStyle(color: cs.onSurfaceVariant, fontSize: 15);
@@ -429,13 +497,23 @@ class _EntryFormState extends State<EntryForm> {
                 runSpacing: 8,
                 children: [
                   for (final c in cats)
-                    ChoiceChip(
-                      showCheckmark: false,
-                      avatar: Dot(c.color, size: 8),
-                      label: Text(c.name),
-                      selected: c.name == category,
-                      onSelected: (_) => setState(() => category = c.name),
+                    GestureDetector(
+                      // 직접 추가한 분류는 길게 눌러 지워요
+                      onLongPress: l.isCustomCategory(type, c.name) ? () => _removeCategory(c.name) : null,
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        avatar: Dot(c.color, size: 8),
+                        label: Text(c.name),
+                        selected: c.name == category,
+                        onSelected: (_) => setState(() => category = c.name),
+                      ),
                     ),
+                  ActionChip(
+                    key: const Key('addCategory'),
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: const Text('추가'),
+                    onPressed: _addCategory,
+                  ),
                 ],
               ),
               const SizedBox(height: 8),

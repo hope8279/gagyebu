@@ -191,6 +191,19 @@ void main() {
     expect(a.sync.pending, 0); // 혼자일 때는 보내지 않아요
   });
 
+  test('직접 추가한 분류도 가족과 같이 써요', () async {
+    addTearDown(() => customCategories.updateAll((_, v) => []));
+    final (a, b, _) = await family();
+    expect(await a.ledger.addCategory(TxType.expense, '반려동물'), isTrue);
+    await a.sync.sync();
+    customCategories.updateAll((_, v) => []); // 다른 폰 흉내: 이 기기에는 아직 없음
+    await b.sync.sync();
+    final names = categoriesFor(TxType.expense).map((c) => c.name).toList();
+    expect(names, contains('반려동물'));
+    expect(names.last, '기타');
+    expect(await b.ledger.store.getSetting('categories'), contains('반려동물'));
+  });
+
   test('가게별 분류 기억도 가족과 같이 써요', () async {
     final (a, b, _) = await family();
     await a.ledger.rememberCategory(TxType.expense, '동네상회', '식비');
