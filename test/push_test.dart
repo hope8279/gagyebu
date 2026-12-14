@@ -2,7 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gagyebu/capture/capture.dart';
 import 'package:gagyebu/data/store.dart';
 import 'package:gagyebu/state/ledger.dart';
+import 'package:gagyebu/push/push_state.dart';
 import 'package:gagyebu/sync/sync_service.dart';
+import 'package:gagyebu/ui/push_card.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'fakes.dart';
 
@@ -62,5 +66,42 @@ void main() {
     r.failNotify = false;
     await s.sync();
     expect(r.notified, isEmpty);
+  });
+
+  testWidgets('웹앱: 가족 가계부에 들어가 있으면 결제 알림을 받을지 한 번만 물어봐요', (tester) async {
+    late (Ledger, SyncService, FakeRemote, Ledger) f;
+    await tester.runAsync(() async => f = await family());
+    final (_, s, r, _) = f;
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: s,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (c) {
+                ctx = c;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<(PushSub?, String?)> sub(String _) async => (PushSub('https://push.example/1', 'p', 'a'), null);
+    Future<PushState> off() async => PushState.off;
+
+    maybeAskPush(ctx, web: true, state: off, subscribe: sub);
+    await tester.pumpAndSettle();
+    expect(find.text('결제 알림을 받을까요?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pushAskOn')));
+    await tester.pumpAndSettle();
+    expect(r.subs['https://push.example/1'], s.household!.id);
+    expect(find.text('결제 알림을 켰어요'), findsOneWidget);
+
+    // 두 번째부터는 묻지 않아요 (나중에 자산 → 가족 가계부에서)
+    maybeAskPush(ctx, web: true, state: off, subscribe: sub);
+    await tester.pumpAndSettle();
+    expect(find.text('결제 알림을 받을까요?'), findsNothing);
   });
 }

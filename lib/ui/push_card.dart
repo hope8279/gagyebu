@@ -7,6 +7,63 @@ import '../push/web_push.dart';
 import '../sync/sync_service.dart';
 import 'format.dart';
 
+/// 알림을 켜고 서버에 이 기기를 등록해요. 실패하면 사유.
+Future<String?> enablePush(SyncService s, {Future<(PushSub?, String?)> Function(String)? subscribe}) async {
+  final (sub, err) = await (subscribe ?? pushSubscribe)(vapidPublicKey);
+  if (sub == null) return err ?? '알림을 켜지 못했어요.';
+  try {
+    await s.remote.savePushSub(s.household!.id, sub.endpoint, sub.p256dh, sub.auth);
+    return null;
+  } catch (_) {
+    return '서버에 등록하지 못했어요. 잠시 뒤 다시 해 주세요.';
+  }
+}
+
+bool _asking = false;
+
+/// 웹앱에서 가족 가계부에 들어가 있고 알림이 아직 꺼져 있으면 한 번 물어봐요.
+/// (아이폰은 사용자가 누르기 전에는 알림을 켤 수 없어서, 자동으로 켜는 대신 물어봐요.)
+Future<void> maybeAskPush(
+  BuildContext context, {
+  bool web = kIsWeb,
+  Future<PushState> Function()? state,
+  Future<(PushSub?, String?)> Function(String)? subscribe,
+}) async {
+  final s = context.read<SyncService>();
+  if (!web || _asking || !s.inHousehold) return;
+  final store = s.ledger.store;
+  if (await store.getSetting('push.asked') == '1') return;
+  if (await (state ?? pushState)() != PushState.off) return;
+  if (!context.mounted) return;
+  _asking = true;
+  try {
+    await store.setSetting('push.asked', '1');
+    if (!context.mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('결제 알림을 받을까요?'),
+        content: const Text('가족 폰이 결제를 자동으로 기록하면 ‘어디서 얼마’를 알려 드려요.\n나중에 자산 → 가족 가계부에서 켜고 끌 수 있어요.'),
+        actions: [
+          TextButton(
+            key: const Key('pushAskLater'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('나중에'),
+          ),
+          FilledButton(key: const Key('pushAskOn'), onPressed: () => Navigator.pop(ctx, true), child: const Text('받기')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final err = await enablePush(s, subscribe: subscribe);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? '결제 알림을 켰어요')));
+    }
+  } finally {
+    _asking = false;
+  }
+}
+
 /// 가족 가계부 화면: 웹앱(아이폰)에서 ‘결제 알림 받기’.
 /// 가족 폰이 결제를 자동으로 기록하면 ‘아빠 결제 · 동네김밥 8,000원’처럼 알림이 와요.
 class PushCard extends StatefulWidget {
@@ -37,16 +94,7 @@ class _PushCardState extends State<PushCard> {
       _error = null;
     });
     // 권한 묻기는 누른 그 순간에 시작해야 해요 (iOS)
-    final (sub, err) = await pushSubscribe(vapidPublicKey);
-    if (sub != null) {
-      try {
-        await s.remote.savePushSub(s.household!.id, sub.endpoint, sub.p256dh, sub.auth);
-      } catch (e) {
-        _error = '서버에 등록하지 못했어요. 잠시 뒤 다시 해 주세요.';
-      }
-    } else {
-      _error = err;
-    }
+    _error = await enablePush(s);
     final st = await pushState();
     if (mounted) {
       setState(() {

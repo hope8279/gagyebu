@@ -5,11 +5,13 @@ import '../capture/android_capture.dart';
 import '../capture/capture.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
+import '../sync/sync_service.dart';
 import 'assets_view.dart';
 import 'calendar_view.dart';
 import 'daily_view.dart';
 import 'entry_sheet.dart';
 import 'format.dart';
+import 'push_card.dart' show maybeAskPush;
 import 'review_screen.dart';
 import 'stats_view.dart';
 
@@ -28,6 +30,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     final cap = context.read<AndroidCapture>();
     cap.onResults = _showCaptured;
+    // 웹앱: 가족 가계부에 들어가 있으면 결제 알림을 받을지 한 번 물어봐요
+    _sync = context.read<SyncService>()..addListener(_askPush);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askPush());
     // 앱이 꺼져 있는 동안 결제 알림으로 기록된 것 알려 주기
     if (cap.supported) {
       cap.takeUnseen().then((u) {
@@ -44,6 +49,18 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       });
     }
+  }
+
+  late final SyncService _sync;
+
+  void _askPush() {
+    if (mounted) maybeAskPush(context);
+  }
+
+  @override
+  void dispose() {
+    _sync.removeListener(_askPush);
+    super.dispose();
   }
 
   /// 결제 알림으로 자동 기록된 내역을 알려 줘요.
