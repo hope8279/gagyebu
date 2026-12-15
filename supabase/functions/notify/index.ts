@@ -23,6 +23,7 @@ const won = (n: number) => Math.round(n).toLocaleString("ko-KR");
 function line(i: Item): string {
   const where = (i.memo ?? "").trim() || "결제";
   const amt = won(Math.abs(i.amount ?? 0));
+  if (i.kind === "cancel") return `${where} ${amt}원 취소`;
   return i.kind === "income" ? `${where} +${amt}원 입금` : `${where} ${amt}원`;
 }
 
@@ -59,7 +60,9 @@ Deno.serve(async (req) => {
 
   const sender = (targets[0].sender as string | null)?.trim() || "가족";
   const payload = JSON.stringify({
-    title: items.length === 1 ? `${sender} 결제` : `${sender} 결제 ${items.length}건`,
+    title: items.every((i) => i.kind === "cancel")
+      ? (items.length === 1 ? `${sender} 결제 취소` : `${sender} 결제 취소 ${items.length}건`)
+      : (items.length === 1 ? `${sender} 결제` : `${sender} 결제 ${items.length}건`),
     body: items.map(line).join("\n"),
     tag: `pay-${Date.now()}`,
   });

@@ -44,6 +44,21 @@ void main() {
     expect(r.notified.length, 1);
   });
 
+  test('결제 취소도 알려요 (부분 취소면 취소된 금액)', () async {
+    final (l, s, r, _) = await family();
+    final c = Capturer(l);
+    await c.handleText('가짜카드(1234)승인 홍*동 8,000원(일시불)12/07 12:35 동네김밥', now: now);
+    await c.handleText('가짜카드(1234)승인 홍*동 30,000원(일시불)12/07 12:40 동네상회', now: now);
+    await s.sync();
+    await c.handleText('가짜카드(1234)승인취소 홍*동 8,000원 12/07 13:00 동네김밥', now: now);
+    await c.handleText('가짜카드(1234)승인취소 홍*동 10,000원 12/07 13:05 동네상회', now: now);
+    await s.sync();
+    expect(r.notified.last, [
+      {'memo': '동네김밥', 'amount': 8000, 'kind': 'cancel'},
+      {'memo': '동네상회', 'amount': 10000, 'kind': 'cancel'},
+    ]);
+  });
+
   test('직접 입력한 내역·가족이 되기 전 기록은 알리지 않아요', () async {
     final server = FakeServer();
     final l = Ledger(MemoryStore(), clock: () => now);

@@ -133,6 +133,7 @@ class Capturer {
           ? orig.copyWith(refunded: refunded, raw: raw, checked: false)
           : orig.copyWith(cancelled: true, raw: raw);
       await ledger.saveTxn(marked);
+      await queuePush(ledger, marked, cancelAmount: p.amount);
       return CaptureResult(CaptureOutcome.cancelled, marked);
     }
 
@@ -227,11 +228,16 @@ class Capturer {
 /// 서버에 올린 다음 [SyncService] 가 보내요 (가족이 알림을 눌렀을 때 이미 보이게).
 const pushQueueKey = 'push.pending';
 
-Future<void> queuePush(Ledger ledger, Txn t) async {
+/// [cancelAmount] 가 있으면 결제 취소 알림 (부분 취소면 취소된 금액).
+Future<void> queuePush(Ledger ledger, Txn t, {int? cancelAmount}) async {
   final hh = await ledger.store.getSetting('sync.household');
   if (hh == null || hh.isEmpty) return;
   final q = await readPushQueue(ledger);
-  q.add({'memo': t.memo, 'amount': t.amount, 'kind': t.type == TxType.income ? 'income' : 'expense'});
+  q.add({
+    'memo': t.memo,
+    'amount': cancelAmount ?? t.amount,
+    'kind': cancelAmount != null ? 'cancel' : (t.type == TxType.income ? 'income' : 'expense'),
+  });
   if (q.length > 20) q.removeRange(0, q.length - 20);
   await ledger.store.setSetting(pushQueueKey, jsonEncode(q));
 }
