@@ -320,7 +320,11 @@ class TxnTile extends StatelessWidget {
     var sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
     if (t.time.isNotEmpty) sub = '${t.time} · $sub';
     if (l.shared && t.author.isNotEmpty) sub = '$sub · ${t.author}';
-    if (t.cancelled) sub = '취소됨 · $sub';
+    if (t.cancelled) {
+      sub = '취소됨 · $sub';
+    } else if (t.refunded > 0) {
+      sub = '부분 취소 ${won(t.refunded)}원 · $sub';
+    }
     final strike = t.cancelled ? TextDecoration.lineThrough : null;
     return InkWell(
       onTap: () => showEntrySheet(context, existing: t),

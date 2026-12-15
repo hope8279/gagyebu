@@ -109,9 +109,8 @@ class Ledger extends ChangeNotifier {
   // ---------- 조회 ----------
   List<Txn> txnsIn(DateTime m) => txns.where((t) => t.date.year == m.year && t.date.month == m.month).toList();
 
-  /// 합계 (취소된 결제는 빼요).
-  static int total(Iterable<Txn> l, TxType t) =>
-      l.where((x) => x.type == t && !x.cancelled).fold(0, (a, x) => a + x.amount);
+  /// 합계 (취소된 결제는 빼고, 부분 취소는 남은 금액만).
+  static int total(Iterable<Txn> l, TxType t) => l.where((x) => x.type == t).fold(0, (a, x) => a + x.net);
 
   int get monthIncome => total(txnsIn(month), TxType.income);
   int get monthExpense => total(txnsIn(month), TxType.expense);
@@ -153,7 +152,7 @@ class Ledger extends ChangeNotifier {
   List<CategorySum> byCategory(DateTime m, TxType type) {
     final sums = <String, int>{};
     for (final t in txnsIn(m)) {
-      if (t.type == type && !t.cancelled) sums[t.category] = (sums[t.category] ?? 0) + t.amount;
+      if (t.type == type && t.net > 0) sums[t.category] = (sums[t.category] ?? 0) + t.net;
     }
     final l = sums.entries.map((e) => CategorySum(e.key, e.value, categoryColor(type, e.key))).toList();
     l.sort((a, b) => b.amount.compareTo(a.amount));
@@ -178,9 +177,9 @@ class Ledger extends ChangeNotifier {
       if (t.cancelled) continue;
       switch (t.type) {
         case TxType.income:
-          if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! + t.amount;
+          if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! + t.net;
         case TxType.expense:
-          if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! - t.amount;
+          if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! - t.net;
         case TxType.transfer:
           if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! - t.amount;
           final to = t.toAccountId;
@@ -630,7 +629,7 @@ class Ledger extends ChangeNotifier {
           q(accountName(t.accountId)),
           t.toAccountId == null ? '' : q(accountName(t.toAccountId)),
           q(t.memo),
-          t.cancelled ? '취소됨' : '',
+          t.cancelled ? '취소됨' : (t.refunded > 0 ? '부분 취소 ${t.refunded}' : ''),
         ].join(','),
       );
     }

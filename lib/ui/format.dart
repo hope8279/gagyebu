@@ -38,11 +38,15 @@ class AppColors {
   };
 }
 
-String amountText(Txn t) => switch (t.type) {
-  TxType.income => '+${won(t.amount)}원',
-  TxType.expense => '−${won(t.amount)}원',
-  TxType.transfer => '${won(t.amount)}원',
-};
+/// 목록에 보이는 금액: 부분 취소면 남은 금액, 전부 취소면 원래 금액(줄 그어 보여요).
+String amountText(Txn t) {
+  final a = t.cancelled ? t.amount : t.net;
+  return switch (t.type) {
+    TxType.income => '+${won(a)}원',
+    TxType.expense => '−${won(a)}원',
+    TxType.transfer => '${won(t.amount)}원',
+  };
+}
 
 class Dot extends StatelessWidget {
   const Dot(this.color, {super.key, this.size = 9});

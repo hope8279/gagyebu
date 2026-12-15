@@ -202,4 +202,39 @@ void main() {
       expect(l.txns.length, before + 2);
     });
   });
+
+  group('부분 취소', () {
+    test('같은 가게 결제가 하나면 그만큼 빼고, 확인 목록에 다시 올려요', () async {
+      final (l, c) = await setup();
+      await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네상회', now: now);
+      await l.checkAll();
+      final r = await c.handleText('신한카드(1234)승인취소 홍*동 10,000원 12/07 13:00 동네상회', now: now);
+      expect(r.outcome, CaptureOutcome.cancelled);
+      final t = l.txns.single;
+      expect(t.cancelled, isFalse);
+      expect(t.refunded, 10000);
+      expect(t.net, 20000);
+      expect(l.monthExpense, 20000);
+      expect(l.toReview.single.id, t.id);
+      // 남은 금액이 마저 취소되면 ‘취소됨’
+      await c.handleText('신한카드(1234)승인취소 홍*동 20,000원 12/07 14:00 동네상회', now: now);
+      expect(l.txns.single.cancelled, isTrue);
+      expect(l.monthExpense, 0);
+    });
+    test('같은 가게 결제가 여럿이면 틀릴 수 있어서 건드리지 않아요', () async {
+      final (l, c) = await setup();
+      await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네상회', now: now);
+      await c.handleText('신한카드(1234)승인 홍*동 25,000원(일시불)12/03 12:00 동네상회', now: now);
+      final r = await c.handleText('신한카드(1234)승인취소 홍*동 10,000원 12/07 13:00 동네상회', now: now);
+      expect(r.outcome, CaptureOutcome.ignored);
+      expect(l.monthExpense, 55000);
+    });
+    test('가게 이름이 없는 부분 취소는 건드리지 않아요', () async {
+      final (l, c) = await setup();
+      await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네상회', now: now);
+      final r = await c.handleText('[신한카드] 승인취소 10,000원', now: now);
+      expect(r.outcome, CaptureOutcome.ignored);
+      expect(l.monthExpense, 30000);
+    });
+  });
 }

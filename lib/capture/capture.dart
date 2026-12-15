@@ -125,8 +125,13 @@ class Capturer {
       final orig = findOriginal(p);
       if (orig == null) return CaptureResult(CaptureOutcome.ignored);
       // 지우지 않고 ‘취소됨’으로 남겨요 (합계에서는 빠져요). 취소 알림 원문도 덧붙여요.
+      // 금액이 남은 금액보다 적으면 부분 취소: 그만큼만 빼요.
       final raw = [orig.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
-      final marked = orig.copyWith(cancelled: true, raw: raw);
+      final refunded = orig.refunded + p.amount;
+      // 부분 취소는 짐작이 틀릴 수 있어서 ‘자동 기록 확인’에 다시 올려 사람이 보게 해요.
+      final marked = p.amount < orig.net
+          ? orig.copyWith(refunded: refunded, raw: raw, checked: false)
+          : orig.copyWith(cancelled: true, raw: raw);
       await ledger.saveTxn(marked);
       return CaptureResult(CaptureOutcome.cancelled, marked);
     }
@@ -138,18 +143,30 @@ class Capturer {
     return CaptureResult(CaptureOutcome.added, t);
   }
 
-  /// 취소 문자에 맞는 원래 결제: 같은 금액, 60일 안, 가게 이름이 비슷한 가장 최근 지출.
+  /// 취소 문자에 맞는 원래 결제 (60일 안, 아직 취소 안 된 지출, 가장 최근 것).
+  /// 1) 금액(또는 부분 취소 뒤 남은 금액)이 같고 가게 이름이 비슷한 것
+  /// 2) 없으면 부분 취소: 같은 가게이고 남은 금액이 취소 금액보다 큰 것.
+  ///    가게 이름이 있어야 하고, 맞는 결제가 딱 하나일 때만 (여럿이면 틀릴 수 있어서 건드리지 않아요)
   Txn? findOriginal(ParsedPayment p) {
-    final from = p.time.subtract(const Duration(days: 60));
-    Txn? best;
-    for (final t in ledger.txns) {
-      if (t.type != TxType.expense || t.cancelled || t.amount != p.amount || t.date.isBefore(dateOnly(from))) continue;
-      final m = p.merchant;
-      final similar = m.isEmpty || t.memo.contains(m) || m.contains(t.memo);
-      if (!similar) continue;
-      if (best == null || t.date.isAfter(best.date) || t.date == best.date && t.createdAt > best.createdAt) best = t;
+    final from = dateOnly(p.time.subtract(const Duration(days: 60)));
+    final m = p.merchant;
+    bool same(Txn t) => t.memo.isNotEmpty && (t.memo.contains(m) || m.contains(t.memo));
+    Txn? latest(bool Function(Txn) ok) {
+      Txn? best;
+      for (final t in ledger.txns) {
+        if (t.type != TxType.expense || t.cancelled || t.date.isBefore(from) || !ok(t)) continue;
+        if (best == null || t.date.isAfter(best.date) || t.date == best.date && t.createdAt > best.createdAt) best = t;
+      }
+      return best;
     }
-    return best;
+
+    final exact = latest((t) => (t.amount == p.amount || t.net == p.amount) && (m.isEmpty || same(t)));
+    if (exact != null || m.isEmpty) return exact;
+    final partial = [
+      for (final t in ledger.txns)
+        if (t.type == TxType.expense && !t.cancelled && !t.date.isBefore(from) && same(t) && t.net > p.amount) t,
+    ];
+    return partial.length == 1 ? partial.single : null;
   }
 
   /// 결제 → 내역 (저장은 안 해요). 붙여넣기 화면에서 미리 채울 때도 써요.

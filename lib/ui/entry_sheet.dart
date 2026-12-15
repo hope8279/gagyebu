@@ -68,6 +68,7 @@ class _EntryFormState extends State<EntryForm> {
   String raw = '';
   final _amount = TextEditingController();
   final _memo = TextEditingController();
+  final _refund = TextEditingController();
 
   @override
   void initState() {
@@ -78,6 +79,7 @@ class _EntryFormState extends State<EntryForm> {
     time = e?.time ?? hhmm(DateTime.now()); // 새로 적을 때는 지금 시각
     category = e?.category ?? '';
     cancelled = e?.cancelled ?? false;
+    if ((e?.refunded ?? 0) > 0) _refund.text = won(e!.refunded);
     _fixCategory();
     final ids = l.accounts.map((a) => a.id).toList();
     account = e?.accountId ?? (ids.contains('card') ? 'card' : (ids.isEmpty ? '' : ids.first));
@@ -164,6 +166,7 @@ class _EntryFormState extends State<EntryForm> {
   void dispose() {
     _amount.dispose();
     _memo.dispose();
+    _refund.dispose();
     super.dispose();
   }
 
@@ -285,7 +288,8 @@ class _EntryFormState extends State<EntryForm> {
       author: e?.author ?? l.author,
       raw: raw,
       time: time,
-      cancelled: cancelled,
+      cancelled: cancelled || (!cancelled && parseWon(_refund.text) >= amount && amount > 0),
+      refunded: cancelled || parseWon(_refund.text) >= amount ? 0 : parseWon(_refund.text),
     );
     if (t.type != TxType.transfer) unawaited(l.rememberCategory(t.type, t.memo, t.category));
     final review = widget.review;
@@ -563,6 +567,18 @@ class _EntryFormState extends State<EntryForm> {
                 onChanged: (v) => setState(() => cancelled = v),
                 title: const Text('취소된 결제'),
                 subtitle: const Text('목록에 줄을 그어 남기고, 합계·통계·잔액에서는 빼요'),
+              ),
+            if (widget.existing != null && widget.review == null && type == TxType.expense && !cancelled)
+              field(
+                '부분 취소',
+                TextField(
+                  key: const Key('refund'),
+                  controller: _refund,
+                  keyboardType: TextInputType.number,
+                  textAlign: TextAlign.right,
+                  inputFormatters: [ThousandsFormatter()],
+                  decoration: const InputDecoration(hintText: '0', suffixText: '원', helperText: '돌려받은 금액만큼 합계에서 빼요'),
+                ),
               ),
             if (widget.existing == null)
               SwitchListTile(

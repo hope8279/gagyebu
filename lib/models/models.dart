@@ -51,6 +51,7 @@ class Txn {
     this.checked = true,
     this.time = '',
     this.cancelled = false,
+    this.refunded = 0,
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -80,6 +81,12 @@ class Txn {
   /// 결제가 취소됐어요: 목록에는 줄을 그어 남기고, 합계·통계·잔액에서는 빼요.
   final bool cancelled;
 
+  /// 부분 취소된 금액 (합계에는 [net] 만 들어가요).
+  final int refunded;
+
+  /// 실제로 쓴 금액: 취소됐으면 0, 부분 취소됐으면 그만큼 뺀 금액.
+  int get net => cancelled ? 0 : (amount - refunded).clamp(0, amount);
+
   Txn copyWith({
     TxType? type,
     DateTime? date,
@@ -92,6 +99,7 @@ class Txn {
     String? time,
     String? raw,
     bool? cancelled,
+    int? refunded,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -108,6 +116,7 @@ class Txn {
     checked: checked ?? this.checked,
     time: time ?? this.time,
     cancelled: cancelled ?? this.cancelled,
+    refunded: refunded ?? this.refunded,
   );
 
   Map<String, Object?> toMap() => {
@@ -126,6 +135,7 @@ class Txn {
     'checked': checked ? 1 : 0,
     'time': time,
     'cancelled': cancelled ? 1 : 0,
+    'refunded': refunded,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -144,6 +154,7 @@ class Txn {
     checked: m['checked'] != 0 && m['checked'] != false,
     time: (m['time'] as String?) ?? '',
     cancelled: m['cancelled'] == 1 || m['cancelled'] == true,
+    refunded: (m['refunded'] as num?)?.toInt() ?? 0,
   );
 }
 

@@ -382,4 +382,22 @@ void main() {
     expect(l.txnById('x')!.cancelled, isFalse);
     expect(l.monthExpense, 8000);
   });
+
+  testWidgets('부분 취소 금액을 직접 넣으면 남은 금액만 합계에', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(id: 'y', type: TxType.expense, date: now, amount: 30000, accountId: l.accounts.first.id, memo: '동네상회'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('동네상회'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('refund')));
+    await tester.enterText(find.byKey(const Key('refund')), '10000');
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(l.txnById('y')!.refunded, 10000);
+    expect(l.monthExpense, 20000);
+    expect(find.text('−20,000원'), findsWidgets);
+    expect(find.textContaining('부분 취소 10,000원'), findsOneWidget);
+  });
 }
