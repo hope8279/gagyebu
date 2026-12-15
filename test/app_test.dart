@@ -352,4 +352,34 @@ void main() {
     expect(categoriesFor(TxType.expense).map((c) => c.name), isNot(contains('육아')));
     expect(l.txns.single.category, '육아');
   });
+
+  testWidgets('취소된 결제: 줄 그어 보이고 합계에서 빠지며, 스위치로 되돌릴 수 있어요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await l.saveTxn(
+      Txn(
+        id: 'x',
+        type: TxType.expense,
+        date: now,
+        amount: 8000,
+        accountId: l.accounts.first.id,
+        memo: '동네김밥',
+        cancelled: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('취소됨'), findsOneWidget);
+    expect(l.monthExpense, 0);
+    final memo = tester.widget<Text>(find.text('동네김밥'));
+    expect(memo.style?.decoration, TextDecoration.lineThrough);
+
+    await tester.tap(find.text('동네김밥'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('cancelled')));
+    await tester.tap(find.byKey(const Key('cancelled')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save')));
+    await tester.pumpAndSettle();
+    expect(l.txnById('x')!.cancelled, isFalse);
+    expect(l.monthExpense, 8000);
+  });
 }

@@ -50,6 +50,7 @@ class Txn {
     this.raw = '',
     this.checked = true,
     this.time = '',
+    this.cancelled = false,
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -76,6 +77,9 @@ class Txn {
   /// 결제 시각 ‘HH:mm’ (모르면 빈 문자열).
   final String time;
 
+  /// 결제가 취소됐어요: 목록에는 줄을 그어 남기고, 합계·통계·잔액에서는 빼요.
+  final bool cancelled;
+
   Txn copyWith({
     TxType? type,
     DateTime? date,
@@ -87,6 +91,7 @@ class Txn {
     bool? checked,
     String? time,
     String? raw,
+    bool? cancelled,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -102,6 +107,7 @@ class Txn {
     raw: raw ?? this.raw,
     checked: checked ?? this.checked,
     time: time ?? this.time,
+    cancelled: cancelled ?? this.cancelled,
   );
 
   Map<String, Object?> toMap() => {
@@ -119,6 +125,7 @@ class Txn {
     'raw': raw,
     'checked': checked ? 1 : 0,
     'time': time,
+    'cancelled': cancelled ? 1 : 0,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -136,6 +143,7 @@ class Txn {
     raw: (m['raw'] as String?) ?? '',
     checked: m['checked'] != 0 && m['checked'] != false,
     time: (m['time'] as String?) ?? '',
+    cancelled: m['cancelled'] == 1 || m['cancelled'] == true,
   );
 }
 

@@ -109,7 +109,9 @@ class Ledger extends ChangeNotifier {
   // ---------- 조회 ----------
   List<Txn> txnsIn(DateTime m) => txns.where((t) => t.date.year == m.year && t.date.month == m.month).toList();
 
-  static int total(Iterable<Txn> l, TxType t) => l.where((x) => x.type == t).fold(0, (a, x) => a + x.amount);
+  /// 합계 (취소된 결제는 빼요).
+  static int total(Iterable<Txn> l, TxType t) =>
+      l.where((x) => x.type == t && !x.cancelled).fold(0, (a, x) => a + x.amount);
 
   int get monthIncome => total(txnsIn(month), TxType.income);
   int get monthExpense => total(txnsIn(month), TxType.expense);
@@ -118,7 +120,7 @@ class Ledger extends ChangeNotifier {
   /// 가족 가계부면 내 폰이 기록한 것만 (가족 것은 가족이 확인해요).
   List<Txn> get toReview => [
     for (final t in txns)
-      if (!t.checked && (!shared || t.author == author)) t,
+      if (!t.checked && !t.cancelled && (!shared || t.author == author)) t,
   ]..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.createdAt.compareTo(b.createdAt));
 
   /// ‘모두 확인’: 확인 전 자동 기록을 한꺼번에 확인한 것으로 (내용은 그대로).
@@ -151,7 +153,7 @@ class Ledger extends ChangeNotifier {
   List<CategorySum> byCategory(DateTime m, TxType type) {
     final sums = <String, int>{};
     for (final t in txnsIn(m)) {
-      if (t.type == type) sums[t.category] = (sums[t.category] ?? 0) + t.amount;
+      if (t.type == type && !t.cancelled) sums[t.category] = (sums[t.category] ?? 0) + t.amount;
     }
     final l = sums.entries.map((e) => CategorySum(e.key, e.value, categoryColor(type, e.key))).toList();
     l.sort((a, b) => b.amount.compareTo(a.amount));
@@ -173,6 +175,7 @@ class Ledger extends ChangeNotifier {
   Map<String, int> balances() {
     final b = {for (final a in accounts) a.id: a.initial};
     for (final t in txns) {
+      if (t.cancelled) continue;
       switch (t.type) {
         case TxType.income:
           if (b.containsKey(t.accountId)) b[t.accountId] = b[t.accountId]! + t.amount;
@@ -615,7 +618,7 @@ class Ledger extends ChangeNotifier {
   // ---------- 내보내기 ----------
   String exportCsv() {
     String q(String s) => '"${s.replaceAll('"', '""')}"';
-    final rows = ['날짜,시간,구분,분류,금액,계좌,받는 곳,메모'];
+    final rows = ['날짜,시간,구분,분류,금액,계좌,받는 곳,메모,취소'];
     for (final t in txns) {
       rows.add(
         [
@@ -627,6 +630,7 @@ class Ledger extends ChangeNotifier {
           q(accountName(t.accountId)),
           t.toAccountId == null ? '' : q(accountName(t.toAccountId)),
           q(t.memo),
+          t.cancelled ? '취소됨' : '',
         ].join(','),
       );
     }

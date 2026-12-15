@@ -72,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final what = '${first.memo.isEmpty ? first.category : first.memo} ${won(first.amount)}원';
     final msg = [
       if (added.isNotEmpty) added.length == 1 ? '결제 알림으로 기록했어요: $what' : '결제 알림으로 ${added.length}건 기록했어요',
-      if (cancelled > 0) '취소된 결제 $cancelled건을 지웠어요',
+      if (cancelled > 0) '결제 취소 $cancelled건을 ‘취소됨’으로 표시했어요',
     ].join(' · ');
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -320,6 +320,8 @@ class TxnTile extends StatelessWidget {
     var sub = isTr ? '${l.accountName(t.accountId)} → ${l.accountName(t.toAccountId)}' : l.accountName(t.accountId);
     if (t.time.isNotEmpty) sub = '${t.time} · $sub';
     if (l.shared && t.author.isNotEmpty) sub = '$sub · ${t.author}';
+    if (t.cancelled) sub = '취소됨 · $sub';
+    final strike = t.cancelled ? TextDecoration.lineThrough : null;
     return InkWell(
       onTap: () => showEntrySheet(context, existing: t),
       child: Container(
@@ -352,7 +354,7 @@ class TxnTile extends StatelessWidget {
                     t.memo.isEmpty ? cat : t.memo,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 16),
+                    style: TextStyle(fontSize: 16, decoration: strike, color: t.cancelled ? muted : null),
                   ),
                   Row(
                     children: [
@@ -384,7 +386,12 @@ class TxnTile extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               amountText(t),
-              style: TextStyle(color: AppColors.forType(context, t.type), fontWeight: FontWeight.w600, fontSize: 16),
+              style: TextStyle(
+                color: t.cancelled ? muted : AppColors.forType(context, t.type),
+                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                decoration: strike,
+              ),
             ),
           ],
         ),

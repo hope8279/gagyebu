@@ -61,6 +61,7 @@ class _EntryFormState extends State<EntryForm> {
   late String account;
   String? toAccount;
   bool repeat = false;
+  bool cancelled = false;
   String? error;
 
   /// 결제 문자·알림 원문 (있으면 아래에 보여 줘요).
@@ -76,6 +77,7 @@ class _EntryFormState extends State<EntryForm> {
     date = e?.date ?? widget.date ?? _defaultDate();
     time = e?.time ?? hhmm(DateTime.now()); // 새로 적을 때는 지금 시각
     category = e?.category ?? '';
+    cancelled = e?.cancelled ?? false;
     _fixCategory();
     final ids = l.accounts.map((a) => a.id).toList();
     account = e?.accountId ?? (ids.contains('card') ? 'card' : (ids.isEmpty ? '' : ids.first));
@@ -191,7 +193,7 @@ class _EntryFormState extends State<EntryForm> {
           behavior: SnackBarBehavior.floating,
           content: Text(
             r.outcome == CaptureOutcome.cancelled
-                ? '취소된 결제(${r.txn!.memo} ${won(p.amount)}원)를 지웠어요.'
+                ? '취소된 결제(${r.txn!.memo} ${won(p.amount)}원)를 ‘취소됨’으로 표시했어요.'
                 : '취소할 원래 결제를 찾지 못했어요.',
           ),
         ),
@@ -283,6 +285,7 @@ class _EntryFormState extends State<EntryForm> {
       author: e?.author ?? l.author,
       raw: raw,
       time: time,
+      cancelled: cancelled,
     );
     if (t.type != TxType.transfer) unawaited(l.rememberCategory(t.type, t.memo, t.category));
     final review = widget.review;
@@ -552,6 +555,15 @@ class _EntryFormState extends State<EntryForm> {
               ),
             ),
             if (raw.isNotEmpty) RawMessage(raw, onReparse: _reparse, onBlock: _block),
+            if (widget.existing != null && widget.review == null && type != TxType.transfer)
+              SwitchListTile(
+                key: const Key('cancelled'),
+                contentPadding: EdgeInsets.zero,
+                value: cancelled,
+                onChanged: (v) => setState(() => cancelled = v),
+                title: const Text('취소된 결제'),
+                subtitle: const Text('목록에 줄을 그어 남기고, 합계·통계·잔액에서는 빼요'),
+              ),
             if (widget.existing == null)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

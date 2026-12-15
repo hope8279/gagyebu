@@ -124,8 +124,11 @@ class Capturer {
     if (p.kind == PayKind.cancel) {
       final orig = findOriginal(p);
       if (orig == null) return CaptureResult(CaptureOutcome.ignored);
-      await ledger.deleteTxn(orig.id);
-      return CaptureResult(CaptureOutcome.cancelled, orig);
+      // 지우지 않고 ‘취소됨’으로 남겨요 (합계에서는 빠져요). 취소 알림 원문도 덧붙여요.
+      final raw = [orig.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
+      final marked = orig.copyWith(cancelled: true, raw: raw);
+      await ledger.saveTxn(marked);
+      return CaptureResult(CaptureOutcome.cancelled, marked);
     }
 
     final t = await toTxn(p, checked: false);
@@ -140,7 +143,7 @@ class Capturer {
     final from = p.time.subtract(const Duration(days: 60));
     Txn? best;
     for (final t in ledger.txns) {
-      if (t.type != TxType.expense || t.amount != p.amount || t.date.isBefore(dateOnly(from))) continue;
+      if (t.type != TxType.expense || t.cancelled || t.amount != p.amount || t.date.isBefore(dateOnly(from))) continue;
       final m = p.merchant;
       final similar = m.isEmpty || t.memo.contains(m) || m.contains(t.memo);
       if (!similar) continue;

@@ -118,7 +118,7 @@ void main() {
     final l = await emptyLedger(now);
     final t = tx(l, TxType.expense, DateTime(2026, 12, 2), 7000).copyWith(memo: '김밥, "참치"');
     await l.saveTxn(t);
-    expect(l.exportCsv().split('\n')[1], '2026-12-02,,지출,"식비",7000,"급여 통장",,"김밥, ""참치"""');
+    expect(l.exportCsv().split('\n')[1], '2026-12-02,,지출,"식비",7000,"급여 통장",,"김밥, ""참치""",');
   });
 
   test('SQLite 저장소: 저장한 내용이 다시 열어도 남아요', () async {

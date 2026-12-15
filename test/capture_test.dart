@@ -41,12 +41,21 @@ void main() {
     expect(l.txns.length, 1);
   });
 
-  test('승인 취소 문자는 원래 결제를 지워요', () async {
+  test('승인 취소 문자는 원래 결제를 ‘취소됨’으로 남기고 합계에서 빼요', () async {
     final (l, c) = await setup();
     await c.handleText(shinhan, now: now);
+    expect(l.monthExpense, 12500);
     final r = await c.handleText('[Web발신]\n신한카드(1234)승인취소 홍*동 12,500원 12/07 13:00 스타벅스', now: now);
     expect(r.outcome, CaptureOutcome.cancelled);
-    expect(l.txns, isEmpty);
+    final t = l.txns.single;
+    expect(t.cancelled, isTrue);
+    expect(t.raw, contains('승인취소'));
+    expect(l.monthExpense, 0);
+    expect(l.byCategory(l.month, TxType.expense), isEmpty);
+    expect(l.toReview, isEmpty);
+    // 같은 취소 문자가 또 와도(다른 경로) 이미 취소된 결제는 다시 건드리지 않아요
+    final r2 = await c.handleText('신한카드(1234)승인취소 홍*동 12,500원 12/07 13:01 스타벅스', now: now);
+    expect(r2.outcome, CaptureOutcome.ignored);
   });
 
   test('입금 알림 → 수입, 은행 계좌', () async {
