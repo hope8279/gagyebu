@@ -224,4 +224,12 @@ void main() {
     final c = parsePayment('(결제) 5,000원\n㈜동네마트_Npay / 신용(일시불,1*2*) / 12.07 15:34', now: now)!;
     expect(c.merchant, '동네마트');
   });
+
+  test('적립·혜택 알림은 결제가 아니고, ‘가게 · 쇼핑몰’ 줄에서는 앞쪽이 가게', () {
+    final now = DateTime(2026, 12, 7, 22, 59);
+    expect(parsePayment('123원 적립\n가짜페이 결제 혜택', now: now), isNull);
+    final p = parsePayment('5,000원 결제 완료\n동네 상점 · 가짜쇼핑(일시불)\n보너스 포인트 적립 가능', now: now)!;
+    expect(p.amount, 5000);
+    expect(p.merchant, '동네 상점');
+  });
 }

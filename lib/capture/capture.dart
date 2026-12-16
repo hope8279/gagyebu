@@ -79,15 +79,30 @@ class Capturer {
     return null;
   }
 
+  /// 2분 안에 기록된 같은 금액의 자동 기록 (보낸 앱은 상관없이).
+  Future<Txn?> _sameRecent(ParsedPayment p, DateTime at) async {
+    for (final e in (await _recentList()).reversed) {
+      if (e['kind'] != p.kind.name || e['amount'] != p.amount) continue;
+      if ((at.millisecondsSinceEpoch - (e['at'] as int)).abs() > const Duration(minutes: 2).inMilliseconds) continue;
+      final t = ledger.txns.where((x) => x.id == e['id']).firstOrNull;
+      if (t != null) return t;
+    }
+    return null;
+  }
+
   /// 먼저 기록된 내역에 빠진 정보(가게 이름, 카드사 계좌)를 채우고 원문을 덧붙여요.
   Future<Txn> _merge(Txn t, ParsedPayment p) async {
     var memo = t.memo;
     if (memo.trim().isEmpty && p.merchant.isNotEmpty) memo = p.merchant;
+    // 계좌는 실제로 돈이 나간 카드를 우선해요 (토스·삼성페이 알림 + 카드사 알림이면 카드사 쪽)
     var accountId = t.accountId;
     if (p.source.isNotEmpty) {
       final cur = ledger.accounts.where((a) => a.id == t.accountId).firstOrNull;
       final key = p.source.replaceAll(RegExp(r'카드$|뱅크$'), '').replaceAll('KB', '').trim();
-      if (cur == null || !(cur.name.contains(key) || cur.name.contains(p.source))) accountId = await accountFor(p);
+      final matches = cur != null && (cur.name.contains(key) || cur.name.contains(p.source));
+      final newIsCard = p.source.endsWith('카드');
+      final curIsCard = cur != null && cur.name.contains('카드') && cur.name != '신용카드' && cur.name != '카드';
+      if (!matches && (cur == null || newIsCard || !curIsCard)) accountId = await accountFor(p);
     }
     final raw = [t.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
     var category = t.category;
@@ -111,7 +126,11 @@ class Capturer {
   /// [at] 은 알림이 온 시각, [app] 은 보낸 앱 (자동 기록일 때만).
   Future<CaptureResult> handle(ParsedPayment p, {DateTime? at, String app = ''}) async {
     final seen = await _seenKeys();
-    if (seen.contains(p.dedupeKey)) return CaptureResult(CaptureOutcome.duplicate);
+    if (seen.contains(p.dedupeKey)) {
+      // 같은 결제를 다른 앱이 같은 분에 또 알려 줬어요 → 빠진 정보(카드사 계좌 등)만 채워요
+      final same = at == null || p.kind == PayKind.cancel ? null : await _sameRecent(p, at);
+      return CaptureResult(CaptureOutcome.duplicate, same == null ? null : await _merge(same, p));
+    }
     if (at != null && p.kind != PayKind.cancel) {
       final same = await _sameFromOtherApp(p, at, app);
       if (same != null) {

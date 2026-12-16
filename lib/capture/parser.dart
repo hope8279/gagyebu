@@ -109,6 +109,9 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     final sep = before.lastIndexOf(RegExp(r'[/|｜\n]'));
     if (sep >= 0) before = before.substring(sep + 1);
     if (_notAmountBefore.any(before.contains)) continue;
+    // ‘451원 적립’, ‘300원 캐시백’ 처럼 받은 혜택은 결제 금액이 아니에요
+    final after = t.substring(m.end, m.end + 6 > t.length ? t.length : m.end + 6);
+    if (RegExp(r'^\s*(적립|캐시백|포인트|리워드|페이백)').hasMatch(after)) continue;
     amount = int.tryParse(m.group(1)!.replaceAll(',', ''));
     if (amount != null && amount > 0) break;
   }
@@ -211,11 +214,25 @@ String _merchant(String t, RegExpMatch? tm) {
     final after = RegExp(r'원\s*(?:결제|승인|사용|출금|입금)?\s*([^\n]+)').firstMatch(t);
     if (after != null) pick = after.group(1);
   }
-  // 4) 여러 줄이면 금액·시각·이름·누적이 아닌 줄
+  // 3-2) ‘가게 · 쇼핑몰(일시불)’ 처럼 가운뎃점으로 나뉜 줄: 앞쪽이 가게
+  if (pick == null || _clean(pick).isEmpty) {
+    for (final line in t.split('\n')) {
+      if (!RegExp(r'\s[·•]\s').hasMatch(line) || _amountRe.hasMatch(line)) continue;
+      for (final part in line.split(RegExp(r'\s[·•]\s'))) {
+        final c = _clean(part);
+        if (c.isNotEmpty && !_isCardInfo(c) && !_isPromo(part)) {
+          pick = c;
+          break;
+        }
+      }
+      if (pick != null) break;
+    }
+  }
+  // 4) 여러 줄이면 금액·시각·이름·누적·광고 문구가 아닌 줄
   if (pick == null || _clean(pick).isEmpty) {
     for (final line in t.split('\n').reversed) {
       final c = _clean(line);
-      if (c.isNotEmpty && !_amountRe.hasMatch(line) && !_looksLikeHeader(line)) {
+      if (c.isNotEmpty && !_amountRe.hasMatch(line) && !_looksLikeHeader(line) && !_isPromo(line)) {
         pick = c;
         break;
       }
@@ -223,6 +240,9 @@ String _merchant(String t, RegExpMatch? tm) {
   }
   return _clean(pick ?? '');
 }
+
+/// ‘보너스 포인트 적립 가능’, ‘결제 혜택’ 같은 안내·광고 문구.
+bool _isPromo(String s) => RegExp(r'적립|혜택|포인트|쿠폰|이벤트|가능|받으세요|확인하세요').hasMatch(s);
 
 /// ‘신용(일시불,1*2*)’, ‘체크’, ‘하나카드’ 같은 카드 정보 조각.
 bool _isCardInfo(String s) =>

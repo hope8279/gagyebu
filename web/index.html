@@ -66,18 +66,8 @@
 <body>
   <div id="splash"><img src="icons/Icon-192.png" alt=""><div>나의 가계부</div><i></i></div>
   <script>
-    // 화면 해상도 낮추기 실험: 주소 끝에 ?dpr=2 (또는 1.5) 를 붙이면 그 배율로 그려요.
-    // 한 번 붙여 열면 기억해요. ?dpr=0 으로 열면 원래대로.
-    (function () {
-      var q = new URLSearchParams(location.search).get('dpr');
-      if (q !== null) {
-        if (q === '0') localStorage.removeItem('gagyebu.dpr'); else localStorage.setItem('gagyebu.dpr', q);
-      }
-      var cap = parseFloat(localStorage.getItem('gagyebu.dpr') || '');
-      if (cap > 0 && window.devicePixelRatio > cap) {
-        Object.defineProperty(window, 'devicePixelRatio', { get: function () { return cap; } });
-      }
-    })();
+    // 예전 해상도 실험 설정이 남아 있으면 지워요
+    try { localStorage.removeItem('gagyebu.dpr'); } catch (e) {}
     window.addEventListener('flutter-first-frame', function () {
       var s = document.getElementById('splash');
       if (!s) return;
