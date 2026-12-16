@@ -242,7 +242,7 @@ void main() {
     final (l, c) = await setup();
     final before = l.txns.length;
     final at = DateTime(2026, 12, 7, 19, 58, 10);
-    final r1 = await c.handleText('5,000원 결제 완료\n동네 상점 · 가짜쇼핑(일시불)', now: at, app: 'viva.republica.toss');
+    final r1 = await c.handleText('5,000원 결제 완료\n가짜 카드 · 동네 상점(일시불)', now: at, app: 'viva.republica.toss');
     expect(r1.outcome, CaptureOutcome.added);
     final r2 = await c.handleText(
       'NH농협카드\nNH카드1*2*승인\n홍*동\n5,000원 일시불\n12/07 19:58\n(주)동네상사\n총누적987,654원',
@@ -255,5 +255,6 @@ void main() {
     expect(t.memo, '동네 상점');
     expect(l.accountName(t.accountId), contains('농협'));
     expect(t.raw, contains('NH카드'));
+    expect(t.card, '1*2*'); // 카드사 알림의 번호가 더 확실해요
   });
 }

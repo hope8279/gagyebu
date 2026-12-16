@@ -225,11 +225,28 @@ void main() {
     expect(c.merchant, '동네마트');
   });
 
-  test('적립·혜택 알림은 결제가 아니고, ‘가게 · 쇼핑몰’ 줄에서는 앞쪽이 가게', () {
+  test('적립·혜택 알림은 결제가 아니에요', () {
     final now = DateTime(2026, 12, 7, 22, 59);
     expect(parsePayment('123원 적립\n가짜페이 결제 혜택', now: now), isNull);
-    final p = parsePayment('5,000원 결제 완료\n동네 상점 · 가짜쇼핑(일시불)\n보너스 포인트 적립 가능', now: now)!;
+  });
+
+  test('토스 알림: ‘카드 이름 · 가게(일시불)’ → 뒤가 가게, 앞은 카드', () {
+    final now = DateTime(2026, 12, 7, 22, 59);
+    const msg = '5,000원 결제 완료\n가짜 카드 · 동네상점(일시불)\n보너스 포인트 적립 가능';
+    final p = parsePayment(msg, now: now, app: '토스 viva.republica.toss')!;
     expect(p.amount, 5000);
-    expect(p.merchant, '동네 상점');
+    expect(p.merchant, '동네상점');
+    expect(p.cardName, '가짜 카드');
+    expect(p.cardHint, '가짜 카드');
+    // 다른 앱 알림에는 점 규칙을 쓰지 않아요
+    final q = parsePayment(msg, now: now, app: 'com.example.other')!;
+    expect(q.merchant, isNot('동네상점'));
+    expect(q.cardName, isNull);
+  });
+
+  test('카드사 알림의 마스킹 번호는 카드 단서로', () {
+    final now = DateTime(2026, 12, 7, 22, 59);
+    final p = parsePayment('NH농협카드\nNH카드1*2*승인\n홍*동\n5,000원 일시불\n12/07 22:58\n(주)동네상사', now: now)!;
+    expect(p.cardHint, '1*2*');
   });
 }

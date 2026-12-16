@@ -12,6 +12,7 @@ class ParsedPayment {
     required this.source,
     this.cardDigits,
     this.installment,
+    this.cardName,
     required this.raw,
   });
 
@@ -28,6 +29,12 @@ class ParsedPayment {
 
   /// 할부 개월 수 (일시불이면 null).
   final int? installment;
+
+  /// 카드 상품 이름 (예: 토스 알림의 ‘카드 이름 · 가게’ 앞쪽). 모르면 null.
+  final String? cardName;
+
+  /// 어느 카드인지 알려 주는 단서: 마스킹 번호(1*2*, 1234) 또는 카드 상품 이름.
+  String get cardHint => cardDigits ?? cardName ?? '';
   final String raw;
 
   /// 같은 결제가 문자와 앱 알림으로 두 번 와도 하나로 보기 위한 열쇠.
@@ -151,16 +158,38 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
   final im = _installRe.firstMatch(t);
   if (im != null) installment = int.parse(im.group(1)!);
 
+  // 토스 알림: ‘카드 이름 · 가게(일시불)’ → 앞은 카드, 뒤는 가게 (다른 앱 알림에는 쓰지 않아요)
+  String? merchant, cardName;
+  if (_isToss(app)) {
+    for (final line in t.split('\n')) {
+      if (_amountRe.hasMatch(line)) continue;
+      final parts = line.split(RegExp(r'\s*[·•]\s*'));
+      if (parts.length < 2) continue;
+      final m = _clean(parts.last);
+      if (m.isEmpty) continue;
+      merchant = m;
+      final c = parts.first.trim();
+      if (c.isNotEmpty) cardName = c;
+      break;
+    }
+  }
+
   return ParsedPayment(
     kind: kind,
     amount: amount,
-    merchant: _merchant(t, tm),
+    merchant: merchant ?? _merchant(t, tm),
     time: time,
     source: source,
     cardDigits: digits,
     installment: installment,
+    cardName: cardName,
     raw: text,
   );
+}
+
+bool _isToss(String app) {
+  final a = app.toLowerCase();
+  return a.contains('toss') || app.contains('토스');
 }
 
 String _merchant(String t, RegExpMatch? tm) {
@@ -213,20 +242,6 @@ String _merchant(String t, RegExpMatch? tm) {
   if (pick == null || _clean(pick).isEmpty) {
     final after = RegExp(r'원\s*(?:결제|승인|사용|출금|입금)?\s*([^\n]+)').firstMatch(t);
     if (after != null) pick = after.group(1);
-  }
-  // 3-2) ‘가게 · 쇼핑몰(일시불)’ 처럼 가운뎃점으로 나뉜 줄: 앞쪽이 가게
-  if (pick == null || _clean(pick).isEmpty) {
-    for (final line in t.split('\n')) {
-      if (!RegExp(r'\s[·•]\s').hasMatch(line) || _amountRe.hasMatch(line)) continue;
-      for (final part in line.split(RegExp(r'\s[·•]\s'))) {
-        final c = _clean(part);
-        if (c.isNotEmpty && !_isCardInfo(c) && !_isPromo(part)) {
-          pick = c;
-          break;
-        }
-      }
-      if (pick != null) break;
-    }
   }
   // 4) 여러 줄이면 금액·시각·이름·누적·광고 문구가 아닌 줄
   if (pick == null || _clean(pick).isEmpty) {
@@ -444,6 +459,7 @@ Txn paymentToTxn(
   raw: cleanRaw(p.raw),
   checked: checked,
   time: hhmm(p.time),
+  card: p.cardHint,
 );
 
 /// 보여 주기 좋게: [Web발신] 같은 꼬리표와 빈 줄을 빼요.

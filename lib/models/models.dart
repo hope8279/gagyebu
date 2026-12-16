@@ -52,6 +52,7 @@ class Txn {
     this.time = '',
     this.cancelled = false,
     this.refunded = 0,
+    this.card = '',
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -84,6 +85,10 @@ class Txn {
   /// 부분 취소된 금액 (합계에는 [net] 만 들어가요).
   final int refunded;
 
+  /// 어느 카드로 냈는지 알려 주는 단서 (알림의 마스킹 번호나 카드 상품 이름). 모르면 빈 문자열.
+  /// 나중에 같은 카드사 카드를 여러 장 쓰게 되면 카드별로 나누는 데 써요.
+  final String card;
+
   /// 실제로 쓴 금액: 취소됐으면 0, 부분 취소됐으면 그만큼 뺀 금액.
   int get net => cancelled ? 0 : (amount - refunded).clamp(0, amount);
 
@@ -100,6 +105,7 @@ class Txn {
     String? raw,
     bool? cancelled,
     int? refunded,
+    String? card,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -117,6 +123,7 @@ class Txn {
     time: time ?? this.time,
     cancelled: cancelled ?? this.cancelled,
     refunded: refunded ?? this.refunded,
+    card: card ?? this.card,
   );
 
   Map<String, Object?> toMap() => {
@@ -136,6 +143,7 @@ class Txn {
     'time': time,
     'cancelled': cancelled ? 1 : 0,
     'refunded': refunded,
+    'card': card,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -155,6 +163,7 @@ class Txn {
     time: (m['time'] as String?) ?? '',
     cancelled: m['cancelled'] == 1 || m['cancelled'] == true,
     refunded: (m['refunded'] as num?)?.toInt() ?? 0,
+    card: (m['card'] as String?) ?? '',
   );
 }
 

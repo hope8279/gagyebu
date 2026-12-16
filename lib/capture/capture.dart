@@ -109,7 +109,9 @@ class Capturer {
     if ((category.isEmpty || category == '기타') && memo != t.memo) {
       category = guessCategory(memo, p.kind, history: ledger.rememberedCategory(t.type, memo));
     }
-    final m = t.copyWith(memo: memo, accountId: accountId, raw: raw, category: category);
+    // 카드 단서: 카드사 알림의 마스킹 번호가 상품 이름보다 확실해요
+    final card = p.cardDigits ?? (t.card.isEmpty ? p.cardName : null);
+    final m = t.copyWith(memo: memo, accountId: accountId, raw: raw, category: category, card: card);
     await ledger.saveTxn(m);
     return m;
   }

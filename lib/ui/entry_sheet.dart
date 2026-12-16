@@ -66,6 +66,7 @@ class _EntryFormState extends State<EntryForm> {
 
   /// 결제 문자·알림 원문 (있으면 아래에 보여 줘요).
   String raw = '';
+  String card = ''; // 카드 단서 (알림의 마스킹 번호·카드 이름)
   final _amount = TextEditingController();
   final _memo = TextEditingController();
   final _refund = TextEditingController();
@@ -88,6 +89,7 @@ class _EntryFormState extends State<EntryForm> {
       _amount.text = won(e.amount);
       _memo.text = e.memo;
       raw = e.raw;
+      card = e.card;
     }
   }
 
@@ -213,13 +215,15 @@ class _EntryFormState extends State<EntryForm> {
       _amount.text = won(t.amount);
       _memo.text = t.memo;
       raw = t.raw;
+      card = t.card;
       error = null;
     });
   }
 
   /// 원문을 지금의 인식 규칙으로 다시 읽어 빈 칸·틀린 칸을 채워요 (계좌·날짜는 그대로).
   void _reparse() {
-    final p = parsePayment(raw, now: date.add(const Duration(days: 1)));
+    // 토스 계좌로 들어간 내역이면 토스 알림 형식으로 읽어요
+    final p = parsePayment(raw, now: date.add(const Duration(days: 1)), app: l.accountName(account));
     final messenger = ScaffoldMessenger.of(widget.hostContext);
     if (p == null || p.kind == PayKind.cancel) {
       messenger.showSnackBar(
@@ -230,6 +234,7 @@ class _EntryFormState extends State<EntryForm> {
     setState(() {
       _amount.text = won(p.amount);
       if (p.merchant.isNotEmpty) _memo.text = p.merchant;
+      if (card.isEmpty && p.cardHint.isNotEmpty) card = p.cardHint;
       if (type != TxType.transfer) {
         final c = guessCategory(
           p.merchant,
@@ -288,6 +293,7 @@ class _EntryFormState extends State<EntryForm> {
       author: e?.author ?? l.author,
       raw: raw,
       time: time,
+      card: card,
       cancelled: cancelled || (!cancelled && parseWon(_refund.text) >= amount && amount > 0),
       refunded: cancelled || parseWon(_refund.text) >= amount ? 0 : parseWon(_refund.text),
     );
@@ -535,6 +541,15 @@ class _EntryFormState extends State<EntryForm> {
                 onChanged: (v) => setState(() => account = v ?? account),
               ),
             ),
+            if (card.isNotEmpty && type != TxType.transfer)
+              Padding(
+                padding: const EdgeInsets.only(left: 76, bottom: 4),
+                child: Text(
+                  '알림의 카드: $card',
+                  key: const Key('cardHint'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12),
+                ),
+              ),
             if (type == TxType.transfer)
               field(
                 '받는 곳',
