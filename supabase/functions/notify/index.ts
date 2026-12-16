@@ -59,25 +59,40 @@ Deno.serve(async (req) => {
   if (!targets || targets.length === 0) return json({ sent: 0 });
 
   const sender = (targets[0].sender as string | null)?.trim() || "가족";
-  const payload = JSON.stringify({
-    title: items.every((i) => i.kind === "cancel")
-      ? (items.length === 1 ? `${sender} 결제 취소` : `${sender} 결제 취소 ${items.length}건`)
-      : (items.length === 1 ? `${sender} 결제` : `${sender} 결제 ${items.length}건`),
-    body: items.map(line).join("\n"),
-    tag: `pay-${Date.now()}`,
-  });
+  // 결제·취소 알림과 카드 실적 알림은 따로 보내요
+  const pays = items.filter((i) => i.kind !== "perf");
+  const perfs = items.filter((i) => i.kind === "perf");
+  const payloads: string[] = [];
+  if (pays.length > 0) {
+    payloads.push(JSON.stringify({
+      title: pays.every((i) => i.kind === "cancel")
+        ? (pays.length === 1 ? `${sender} 결제 취소` : `${sender} 결제 취소 ${pays.length}건`)
+        : (pays.length === 1 ? `${sender} 결제` : `${sender} 결제 ${pays.length}건`),
+      body: pays.map(line).join("\n"),
+      tag: `pay-${Date.now()}`,
+    }));
+  }
+  if (perfs.length > 0) {
+    payloads.push(JSON.stringify({
+      title: "카드 실적",
+      body: perfs.map((i) => (i.memo ?? "").trim()).filter((m) => m).join("\n"),
+      tag: `perf-${Date.now()}`,
+    }));
+  }
 
   webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") ?? "https://myw-gagyebu.netlify.app", pub, priv);
   let sent = 0;
   await Promise.all(
     targets.map(async (t: { endpoint: string; p256dh: string; auth: string }) => {
       try {
-        await webpush.sendNotification(
-          { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-          payload,
-          { TTL: 60 * 60 * 24, urgency: "high" },
-        );
-        sent++;
+        for (const payload of payloads) {
+          await webpush.sendNotification(
+            { endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
+            payload,
+            { TTL: 60 * 60 * 24, urgency: "high" },
+          );
+          sent++;
+        }
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
         // 앱을 지웠거나 알림을 끈 기기: 목록에서 빼요

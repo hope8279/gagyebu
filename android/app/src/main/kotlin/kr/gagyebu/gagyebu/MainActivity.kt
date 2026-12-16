@@ -45,9 +45,20 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "missed" -> result.success(AppFilter.missedTotal(this))
+                "notify" -> {
+                    PerfNotify.show(this, call.argument<String>("title") ?: "", call.argument<String>("body") ?: "")
+                    result.success(null)
+                }
+                "askNotify" -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+        PerfAlarm.schedule(applicationContext) // 하루 한 번 카드 실적 확인
         CaptureQueue.onNew = { channel?.invokeMethod("captured", null) }
         CaptureQueue.onReload = { channel?.invokeMethod("reload", null) }
     }

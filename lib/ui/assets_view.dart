@@ -142,6 +142,7 @@ class AssetsView extends StatelessWidget {
           for (final a in l.accounts.where((a) => a.group == g))
             ListTile(
               title: Text(a.name),
+              subtitle: a.hasPerf ? CardPerfBar(l.perfOf(a)) : null,
               trailing: Text(
                 '${(bal[a.id] ?? 0) < 0 ? '−' : ''}${won((bal[a.id] ?? 0).abs())}원',
                 style: TextStyle(
@@ -276,12 +277,17 @@ class _AccountFormState extends State<_AccountForm> {
   late final _name = TextEditingController(text: widget.a?.name ?? '');
   late final _init = TextEditingController(text: widget.a == null ? '' : won(widget.a!.initial.abs()));
   late AccountGroup group = widget.a?.group ?? AccountGroup.bank;
+  late final _min = TextEditingController(text: (widget.a?.perfMin ?? 0) > 0 ? won(widget.a!.perfMin) : '');
+  late final _cap = TextEditingController(text: (widget.a?.perfCap ?? 0) > 0 ? won(widget.a!.perfCap) : '');
+  late int start = widget.a?.perfStart ?? 1;
   String? error;
 
   @override
   void dispose() {
     _name.dispose();
     _init.dispose();
+    _min.dispose();
+    _cap.dispose();
     super.dispose();
   }
 
@@ -321,6 +327,53 @@ class _AccountFormState extends State<_AccountForm> {
               suffixText: '원',
             ),
           ),
+          if (group == AccountGroup.card) ...[
+            const SizedBox(height: 16),
+            Text('카드 실적 (가족과 같이 봐요)', style: Theme.of(context).textTheme.titleSmall),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('perfMin'),
+                    controller: _min,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsFormatter()],
+                    decoration: const InputDecoration(labelText: '최소 실적', hintText: '없음', suffixText: '원'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    key: const Key('perfCap'),
+                    controller: _cap,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [ThousandsFormatter()],
+                    decoration: const InputDecoration(labelText: '혜택 한도 (사용 금액)', hintText: '없음', suffixText: '원'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const Text('실적 기간 시작일'),
+                const SizedBox(width: 12),
+                DropdownButton<int>(
+                  key: const Key('perfStart'),
+                  value: start,
+                  items: [for (var d = 1; d <= 28; d++) DropdownMenuItem(value: d, child: Text('$d일'))],
+                  onChanged: (v) => setState(() => start = v ?? start),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    start == 1 ? '매월 1일~말일' : '$start일~다음 달 ${start - 1}일',
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           Row(
             children: [
@@ -345,9 +398,20 @@ class _AccountFormState extends State<_AccountForm> {
                   final v = parseWon(_init.text);
                   final init = group == AccountGroup.card ? -v : v;
                   final nav = Navigator.of(context);
+                  final card = group == AccountGroup.card;
+                  final capture = context.read<AndroidCapture>();
+                  final base = a == null
+                      ? l.newAccount(name, group, v)
+                      : a.copyWith(name: name, group: group, initial: init);
                   await l.saveAccount(
-                    a == null ? l.newAccount(name, group, v) : a.copyWith(name: name, group: group, initial: init),
+                    base.copyWith(
+                      perfMin: card ? parseWon(_min.text) : 0,
+                      perfCap: card ? parseWon(_cap.text) : 0,
+                      perfStart: card ? start : 1,
+                    ),
                   );
+                  // 카드 실적 알림을 띄우려면 Android 13+ 에서 알림 허용이 필요해요
+                  if (card && (parseWon(_min.text) > 0 || parseWon(_cap.text) > 0)) await capture.askNotifyPermission();
                   nav.pop();
                 },
                 child: const Text('저장'),
@@ -448,4 +512,49 @@ class VersionLabel extends StatelessWidget {
       style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
     ),
   );
+}
+
+/// 카드 실적 막대: ‘실적 220,000 / 300,000원 · 80,000원 남음 · 5일 남음’, ‘한도 650,000 / 1,000,000원’.
+class CardPerfBar extends StatelessWidget {
+  const CardPerfBar(this.p, {super.key});
+  final CardPerf p;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final good = AppColors.band(context);
+    Widget bar(double v, Color c) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: v.clamp(0, 1),
+          minHeight: 6,
+          color: c,
+          backgroundColor: AppColors.soft(context),
+        ),
+      ),
+    );
+    final style = TextStyle(color: muted, fontSize: 12);
+    return Column(
+      key: Key('perf-${p.account.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 4),
+        if (p.min > 0) ...[
+          Text(
+            p.met
+                ? '실적 ${won(p.spent)} / ${won(p.min)}원 · 달성'
+                : '실적 ${won(p.spent)} / ${won(p.min)}원 · ${won(p.remaining)}원 남음 · ${p.daysLeft}일 남음',
+            style: style,
+          ),
+          bar(p.spent / p.min, p.met ? good : AppColors.expense(context).withValues(alpha: .7)),
+        ],
+        if (p.cap > 0) ...[
+          Text(p.capReached ? '혜택 한도 ${won(p.cap)}원 다 씀' : '혜택 한도 ${won(p.spent)} / ${won(p.cap)}원', style: style),
+          bar(p.spent / p.cap, p.capReached ? AppColors.expense(context) : muted),
+        ],
+      ],
+    );
+  }
 }

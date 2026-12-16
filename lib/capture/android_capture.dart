@@ -32,6 +32,23 @@ class AndroidCapture extends ChangeNotifier {
 
   bool _draining = false;
 
+  /// 새 결제가 기록된 다음 불려요 (카드 실적 확인 등).
+  Future<void> Function()? afterDrain;
+
+  /// 이 폰에 알림을 띄워요 (카드 실적 알림).
+  Future<void> notifyLocal(String title, String body) async {
+    if (!supported) return;
+    await _ch.invokeMethod('notify', {'title': title, 'body': body});
+  }
+
+  /// Android 13+: 알림 띄우기 허용을 물어봐요.
+  Future<void> askNotifyPermission() async {
+    if (!supported) return;
+    try {
+      await _ch.invokeMethod('askNotify');
+    } catch (_) {}
+  }
+
   Future<void> init() async {
     if (!supported) return;
     _ch.setMethodCallHandler((call) async {
@@ -77,7 +94,10 @@ class AndroidCapture extends ChangeNotifier {
     } finally {
       _draining = false;
     }
-    if (results.isNotEmpty) onResults?.call(results);
+    if (results.isNotEmpty) {
+      onResults?.call(results);
+      await afterDrain?.call();
+    }
     return results;
   }
 

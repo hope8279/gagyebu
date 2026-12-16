@@ -9,6 +9,7 @@ import 'dart:ui' show DartPluginRegistrant;
 import 'capture/android_capture.dart';
 import 'capture/background.dart';
 import 'capture/capture.dart';
+import 'capture/perf_alerts.dart';
 import 'data/prefs_store.dart';
 import 'data/sqlite_store.dart';
 import 'data/store.dart';
@@ -51,9 +52,19 @@ Future<void> main() async {
     await ledger.reloadFromStore();
     await sync.reloadOutbox();
   };
+  // 카드 실적: 가족과 맞춘 다음 확인해서, 새로 알릴 게 있으면 이 폰과 가족에게 알려요 (Android 앱만)
+  Future<void> perfCheck() async {
+    if (!capture.supported) return;
+    await sync.sync();
+    final n = await runPerfCheck(ledger, local: capture.notifyLocal);
+    if (n > 0) await sync.flushNotifications();
+  }
+
+  capture.afterDrain = perfCheck;
   await capture.init(); // Android: 아직 처리 안 된 결제 알림이 있으면 처리
-  // 앱으로 돌아올 때마다: 결제 알림 처리 → 가족과 맞추기
-  AppLifecycleListener(onResume: () => capture.refresh().then((_) => sync.sync()));
+  await perfCheck();
+  // 앱으로 돌아올 때마다: 결제 알림 처리 → 가족과 맞추기 → 카드 실적
+  AppLifecycleListener(onResume: () => capture.refresh().then((_) => perfCheck()).then((_) => sync.sync()));
 }
 
 ThemeData buildTheme(Brightness b) {

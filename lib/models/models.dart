@@ -168,7 +168,16 @@ class Txn {
 }
 
 class Account {
-  Account({required this.id, required this.name, required this.group, this.initial = 0, this.sort = 0});
+  Account({
+    required this.id,
+    required this.name,
+    required this.group,
+    this.initial = 0,
+    this.sort = 0,
+    this.perfMin = 0,
+    this.perfCap = 0,
+    this.perfStart = 1,
+  });
 
   final String id;
   final String name;
@@ -178,15 +187,39 @@ class Account {
   final int initial;
   final int sort;
 
-  Account copyWith({String? name, AccountGroup? group, int? initial}) => Account(
-    id: id,
-    name: name ?? this.name,
-    group: group ?? this.group,
-    initial: initial ?? this.initial,
-    sort: sort,
-  );
+  /// 카드 실적: 다음 달 혜택을 받으려면 이 기간에 최소 얼마를 써야 하는지 (0 이면 안 씀).
+  final int perfMin;
 
-  Map<String, Object?> toMap() => {'id': id, 'name': name, 'grp': group.index, 'initial': initial, 'sort': sort};
+  /// 카드 혜택 한도: 사용 금액 이만큼까지만 혜택이 적용돼요 (0 이면 안 씀).
+  final int perfCap;
+
+  /// 실적 기간이 시작하는 날 (1 이면 매월 1일~말일, 14 면 14일~다음 달 13일).
+  final int perfStart;
+
+  bool get hasPerf => perfMin > 0 || perfCap > 0;
+
+  Account copyWith({String? name, AccountGroup? group, int? initial, int? perfMin, int? perfCap, int? perfStart}) =>
+      Account(
+        id: id,
+        name: name ?? this.name,
+        group: group ?? this.group,
+        initial: initial ?? this.initial,
+        sort: sort,
+        perfMin: perfMin ?? this.perfMin,
+        perfCap: perfCap ?? this.perfCap,
+        perfStart: perfStart ?? this.perfStart,
+      );
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'grp': group.index,
+    'initial': initial,
+    'sort': sort,
+    'perf_min': perfMin,
+    'perf_cap': perfCap,
+    'perf_start': perfStart,
+  };
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
     id: m['id'] as String,
@@ -194,6 +227,9 @@ class Account {
     group: AccountGroup.values[m['grp'] as int],
     initial: m['initial'] as int,
     sort: (m['sort'] as int?) ?? 0,
+    perfMin: (m['perf_min'] as num?)?.toInt() ?? 0,
+    perfCap: (m['perf_cap'] as num?)?.toInt() ?? 0,
+    perfStart: ((m['perf_start'] as num?)?.toInt() ?? 1).clamp(1, 28),
   );
 }
 

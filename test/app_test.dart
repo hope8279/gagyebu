@@ -400,4 +400,20 @@ void main() {
     expect(find.text('−20,000원'), findsWidgets);
     expect(find.textContaining('부분 취소 10,000원'), findsOneWidget);
   });
+
+  testWidgets('카드 계좌에 최소 실적을 넣으면 자산 탭에 실적 막대가 보여요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    final card = l.accounts.firstWhere((a) => a.group == AccountGroup.card);
+    await l.saveTxn(Txn(id: 'p1', type: TxType.expense, date: now, amount: 120000, accountId: card.id));
+    await tester.tap(find.text('자산').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(card.name).first);
+    await tester.tap(find.text(card.name).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('perfMin')), '300000');
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+    expect(l.accountById(card.id)!.perfMin, 300000);
+    expect(find.textContaining('실적 120,000 / 300,000원 · 180,000원 남음'), findsOneWidget);
+  });
 }

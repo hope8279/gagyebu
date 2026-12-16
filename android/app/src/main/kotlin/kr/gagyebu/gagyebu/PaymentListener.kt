@@ -191,6 +191,10 @@ object BackgroundRunner {
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "drain" -> result.success(CaptureQueue.drain(app))
+                    "notify" -> {
+                        PerfNotify.show(app, call.argument<String>("title") ?: "", call.argument<String>("body") ?: "")
+                        result.success(null)
+                    }
                     "done" -> {
                         result.success(null)
                         handler.removeCallbacks(stop)

@@ -14,7 +14,7 @@ class SqliteStore implements LedgerStore {
   final DatabaseFactory? factory;
   late Database _db;
 
-  static const _version = 7;
+  static const _version = 8;
 
   @override
   Future<void> open() async {
@@ -34,6 +34,11 @@ class SqliteStore implements LedgerStore {
           if (from < 5) await db.execute('ALTER TABLE txns ADD COLUMN cancelled INTEGER');
           if (from < 6) await db.execute('ALTER TABLE txns ADD COLUMN refunded INTEGER');
           if (from < 7) await db.execute('ALTER TABLE txns ADD COLUMN card TEXT');
+          if (from < 8) {
+            await db.execute('ALTER TABLE accounts ADD COLUMN perf_min INTEGER');
+            await db.execute('ALTER TABLE accounts ADD COLUMN perf_cap INTEGER');
+            await db.execute('ALTER TABLE accounts ADD COLUMN perf_start INTEGER');
+          }
         },
         onCreate: (db, v) async {
           final b = db.batch();
@@ -43,7 +48,8 @@ class SqliteStore implements LedgerStore {
             raw TEXT, checked INTEGER, time TEXT, cancelled INTEGER, refunded INTEGER, card TEXT)''');
           b.execute('CREATE INDEX txns_date ON txns(date)');
           b.execute('''CREATE TABLE accounts(
-            id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, initial INTEGER NOT NULL, sort INTEGER)''');
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, initial INTEGER NOT NULL, sort INTEGER,
+            perf_min INTEGER, perf_cap INTEGER, perf_start INTEGER)''');
           b.execute('''CREATE TABLE recurring(
             id TEXT PRIMARY KEY, type INTEGER NOT NULL, amount INTEGER NOT NULL, category TEXT,
             account TEXT NOT NULL, to_account TEXT, memo TEXT, day INTEGER NOT NULL, next TEXT NOT NULL)''');

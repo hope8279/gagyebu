@@ -199,6 +199,12 @@ class SyncService extends ChangeNotifier {
   }
 
   /// 실패해도 다시 보내지 않아요 (같은 알림이 두 번 가는 것보다 나아요).
+  /// 쌓인 가족 알림(결제·카드 실적)만 바로 보내요.
+  Future<void> flushNotifications() async {
+    if (household == null || !remote.configured) return;
+    await _notifyFamily(household!.id);
+  }
+
   Future<void> _notifyFamily(String hid) async {
     final items = await readPushQueue(ledger);
     if (items.isEmpty) return;

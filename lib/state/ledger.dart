@@ -189,6 +189,33 @@ class Ledger extends ChangeNotifier {
     return b;
   }
 
+  // ---------- 카드 실적 ----------
+  /// 오늘이 들어 있는 실적 기간 (시작일 [startDay], 끝은 다음 기간 시작 전날).
+  static (DateTime, DateTime) perfPeriod(int startDay, DateTime today) {
+    final d = startDay.clamp(1, 28);
+    final start = today.day >= d ? DateTime(today.year, today.month, d) : DateTime(today.year, today.month - 1, d);
+    final end = DateTime(start.year, start.month + 1, d).subtract(const Duration(days: 1));
+    return (start, end);
+  }
+
+  /// 이 카드의 이번 실적 기간 사용 금액 (취소는 빼고, 부분 취소는 남은 금액만).
+  CardPerf perfOf(Account a) {
+    final (start, end) = perfPeriod(a.perfStart, today);
+    var spent = 0;
+    for (final t in txns) {
+      if (t.type == TxType.expense && t.accountId == a.id && !t.date.isBefore(start) && !t.date.isAfter(end)) {
+        spent += t.net;
+      }
+    }
+    return CardPerf(a, start, end, spent, end.difference(today).inDays + 1);
+  }
+
+  /// 실적·한도를 정해 둔 카드들.
+  List<CardPerf> get cardPerfs => [
+    for (final a in accounts)
+      if (a.hasPerf) perfOf(a),
+  ];
+
   ({int assets, int debts}) netWorth() {
     var a = 0, d = 0;
     for (final v in balances().values) {
@@ -635,4 +662,21 @@ class Ledger extends ChangeNotifier {
     }
     return rows.join('\n');
   }
+}
+
+/// 카드 한 장의 이번 실적 기간 현황.
+class CardPerf {
+  CardPerf(this.account, this.start, this.end, this.spent, this.daysLeft);
+  final Account account;
+  final DateTime start, end;
+  final int spent;
+
+  /// 오늘을 포함해 기간이 끝날 때까지 남은 날 수.
+  final int daysLeft;
+
+  int get min => account.perfMin;
+  int get cap => account.perfCap;
+  bool get met => min > 0 && spent >= min;
+  int get remaining => min > 0 && spent < min ? min - spent : 0;
+  bool get capReached => cap > 0 && spent >= cap;
 }
