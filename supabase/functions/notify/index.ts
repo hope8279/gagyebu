@@ -16,7 +16,7 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type Item = { memo?: string; amount?: number; kind?: string };
+type Item = { memo?: string; amount?: number; kind?: string; title?: string };
 
 const won = (n: number) => Math.round(n).toLocaleString("ko-KR");
 
@@ -72,11 +72,14 @@ Deno.serve(async (req) => {
       tag: `pay-${Date.now()}`,
     }));
   }
-  if (perfs.length > 0) {
+  // 카드 실적·결제 예정 알림: 제목(title)별로 묶어서
+  const titles = [...new Set(perfs.map((i) => (i.title ?? "").trim() || "카드 실적"))];
+  for (const [n, title] of titles.entries()) {
+    const group = perfs.filter((i) => ((i.title ?? "").trim() || "카드 실적") === title);
     payloads.push(JSON.stringify({
-      title: "카드 실적",
-      body: perfs.map((i) => (i.memo ?? "").trim()).filter((m) => m).join("\n"),
-      tag: `perf-${Date.now()}`,
+      title: title.slice(0, 30),
+      body: group.map((i) => (i.memo ?? "").trim()).filter((m) => m).join("\n"),
+      tag: `perf-${Date.now()}-${n}`,
     }));
   }
 

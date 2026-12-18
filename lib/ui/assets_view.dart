@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'account_detail.dart';
 import '../update/updater.dart';
 
 import 'package:provider/provider.dart';
@@ -140,6 +141,39 @@ class AssetsView extends StatelessWidget {
       children: [
         const FamilyCard(),
         const _AutoCaptureCard(),
+        if (l.cardBills.isNotEmpty) ...[
+          section('다음 카드 결제 예정'),
+          for (final b in l.cardBills)
+            ListTile(
+              key: Key('bill-${b.account.id}'),
+              title: Text(b.account.name),
+              subtitle: Text(billPeriodText(b)),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${won(b.amount)}원', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                  Text('${b.payDate.month}월 ${b.payDate.day}일 결제', style: TextStyle(color: muted, fontSize: 12)),
+                ],
+              ),
+              onTap: () => openAccountDetail(context, b.account),
+            ),
+          if (l.cardBills.length > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  Text('합계', style: TextStyle(color: muted)),
+                  const Spacer(),
+                  Text(
+                    '${won(l.cardBills.fold<int>(0, (s, b) => s + b.amount))}원',
+                    key: const Key('billTotal'),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+        ],
         for (final g in groups) ...[
           section(g.label),
           for (final a in l.accounts.where((a) => a.group == g))
@@ -154,7 +188,7 @@ class AssetsView extends StatelessWidget {
                   color: (bal[a.id] ?? 0) < 0 ? AppColors.expense(context) : null,
                 ),
               ),
-              onTap: () => showAccountSheet(context, a),
+              onTap: () => openAccountDetail(context, a),
             ),
         ],
         Padding(
@@ -283,6 +317,8 @@ class _AccountFormState extends State<_AccountForm> {
   late final _min = TextEditingController(text: (widget.a?.perfMin ?? 0) > 0 ? won(widget.a!.perfMin) : '');
   late final _cap = TextEditingController(text: (widget.a?.perfCap ?? 0) > 0 ? won(widget.a!.perfCap) : '');
   late int start = widget.a?.perfStart ?? 1;
+  late int payDay = widget.a?.payDay ?? 0;
+  late int billStart = widget.a?.billStart ?? 1;
   String? error;
 
   @override
@@ -298,7 +334,7 @@ class _AccountFormState extends State<_AccountForm> {
   Widget build(BuildContext context) {
     final l = context.read<Ledger>();
     final a = widget.a;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -376,6 +412,49 @@ class _AccountFormState extends State<_AccountForm> {
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            Text('카드 결제일 (결제 예정 금액)', style: Theme.of(context).textTheme.titleSmall),
+            Row(
+              children: [
+                const Text('결제일'),
+                const SizedBox(width: 12),
+                DropdownButton<int>(
+                  key: const Key('payDay'),
+                  value: payDay,
+                  items: [
+                    const DropdownMenuItem(value: 0, child: Text('안 씀')),
+                    for (var d = 1; d <= 28; d++) DropdownMenuItem(value: d, child: Text('매월 $d일')),
+                  ],
+                  onChanged: (v) => setState(() => payDay = v ?? payDay),
+                ),
+              ],
+            ),
+            if (payDay > 0) ...[
+              Row(
+                children: [
+                  const Text('이용 기간 시작일'),
+                  const SizedBox(width: 12),
+                  DropdownButton<int>(
+                    key: const Key('billStart'),
+                    value: billStart,
+                    items: [for (var d = 1; d <= 28; d++) DropdownMenuItem(value: d, child: Text('$d일'))],
+                    onChanged: (v) => setState(() => billStart = v ?? billStart),
+                  ),
+                ],
+              ),
+              Builder(
+                builder: (_) {
+                  final pay = Ledger.nextPayDate(payDay, l.today);
+                  final (s, e) = Ledger.billPeriod(billStart, pay);
+                  return Text(
+                    '다음 결제 ${pay.month}월 ${pay.day}일 → ${s.month}/${s.day}~${e.month}/${e.day} 사용분\n'
+                    '카드사 앱이나 명세서의 이용 기간과 같은지 확인해 주세요.',
+                    key: const Key('billPreview'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+                  );
+                },
+              ),
+            ],
           ],
           const SizedBox(height: 20),
           Row(
@@ -411,10 +490,14 @@ class _AccountFormState extends State<_AccountForm> {
                       perfMin: card ? parseWon(_min.text) : 0,
                       perfCap: card ? parseWon(_cap.text) : 0,
                       perfStart: card ? start : 1,
+                      payDay: card ? payDay : 0,
+                      billStart: card ? billStart : 1,
                     ),
                   );
-                  // 카드 실적 알림을 띄우려면 Android 13+ 에서 알림 허용이 필요해요
-                  if (card && (parseWon(_min.text) > 0 || parseWon(_cap.text) > 0)) await capture.askNotifyPermission();
+                  // 카드 실적·결제 예정 알림을 띄우려면 Android 13+ 에서 알림 허용이 필요해요
+                  if (card && (parseWon(_min.text) > 0 || parseWon(_cap.text) > 0 || payDay > 0)) {
+                    await capture.askNotifyPermission();
+                  }
                   nav.pop();
                 },
                 child: const Text('저장'),
@@ -570,4 +653,33 @@ class CardPerfBar extends StatelessWidget {
       ],
     );
   }
+}
+
+/// ‘12/1~12/31 사용분’ (이용 기간이 안 끝났으면 ‘지금까지’).
+String billPeriodText(CardBill b) =>
+    '${b.start.month}/${b.start.day}~${b.end.month}/${b.end.day} ${b.inProgress ? '지금까지 사용분' : '사용분'}';
+
+/// 계좌 세부 화면의 결제 예정 줄.
+class CardBillText extends StatelessWidget {
+  const CardBillText(this.b, {super.key});
+  final CardBill b;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('다음 결제 ${b.payDate.month}월 ${b.payDate.day}일', style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              billPeriodText(b),
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+      Text('${won(b.amount)}원', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+    ],
+  );
 }

@@ -216,6 +216,87 @@ class Ledger extends ChangeNotifier {
       if (a.hasPerf) perfOf(a),
   ];
 
+  // ---------- 카드 결제 예정 ----------
+  /// 오늘이거나 그 뒤의 가장 가까운 결제일.
+  static DateTime nextPayDate(int payDay, DateTime today) {
+    final d = payDay.clamp(1, 28);
+    final t = dateOnly(today);
+    final p = DateTime(t.year, t.month, d);
+    return p.isBefore(t) ? DateTime(t.year, t.month + 1, d) : p;
+  }
+
+  /// [payDate] 에 나가는 카드값의 이용 기간: 시작일 [startDay] 로 나뉜 기간 중
+  /// 결제일 10일 전까지 끝난 가장 최근 기간 (카드사 대부분이 결제일 2주쯤 전에 마감해요).
+  /// 예: 14일 결제·1일 시작 → 전월 1일~말일, 1일 결제·18일 시작 → 전전월 18일~전월 17일.
+  static (DateTime, DateTime) billPeriod(int startDay, DateTime payDate) {
+    final limit = dateOnly(payDate).subtract(const Duration(days: 10));
+    var (s, e) = perfPeriod(startDay, limit);
+    if (e.isAfter(limit)) (s, e) = perfPeriod(startDay, s.subtract(const Duration(days: 1)));
+    return (s, e);
+  }
+
+  /// 이 카드로 기간 안에 쓴 금액 (취소는 빼고, 부분 취소는 남은 금액만).
+  int spentOn(String accountId, DateTime start, DateTime end) {
+    var sum = 0;
+    for (final t in txns) {
+      if (t.type == TxType.expense && t.accountId == accountId && !t.date.isBefore(start) && !t.date.isAfter(end)) {
+        sum += t.net;
+      }
+    }
+    return sum;
+  }
+
+  /// 이 카드의 다음 결제 예정 금액.
+  CardBill billOf(Account a) {
+    final pay = nextPayDate(a.payDay, today);
+    final (start, end) = billPeriod(a.billStart, pay);
+    return CardBill(a, pay, start, end, spentOn(a.id, start, end), inProgress: !end.isBefore(today));
+  }
+
+  /// 결제일을 정해 둔 카드들 (결제일이 가까운 순).
+  List<CardBill> get cardBills =>
+      [
+        for (final a in accounts)
+          if (a.hasBill) billOf(a),
+      ]..sort((x, y) {
+        final c = x.payDate.compareTo(y.payDate);
+        return c != 0 ? c : x.account.sort.compareTo(y.account.sort);
+      });
+
+  // ---------- 계좌별 흐름 ----------
+  /// 이 계좌 잔액이 이 내역으로 얼마나 바뀌는지 (들어오면 +, 나가면 −).
+  static int deltaFor(Txn t, String accountId) {
+    if (t.cancelled) return 0;
+    var d = 0;
+    switch (t.type) {
+      case TxType.income:
+        if (t.accountId == accountId) d += t.net;
+      case TxType.expense:
+        if (t.accountId == accountId) d -= t.net;
+      case TxType.transfer:
+        if (t.accountId == accountId) d -= t.amount;
+        if (t.toAccountId == accountId) d += t.amount;
+    }
+    return d;
+  }
+
+  /// 이 계좌의 내역을 오래된 순으로, 내역마다 그 뒤 잔액과 함께.
+  List<AccountEntry> accountHistory(String accountId) {
+    final a = accountById(accountId);
+    final list =
+        [
+          for (final t in txns)
+            if (t.accountId == accountId || t.toAccountId == accountId) t,
+        ]..sort((x, y) {
+          var c = x.date.compareTo(y.date);
+          if (c != 0) return c;
+          c = x.time.compareTo(y.time);
+          return c != 0 ? c : x.createdAt.compareTo(y.createdAt);
+        });
+    var bal = a?.initial ?? 0;
+    return [for (final t in list) AccountEntry(t, deltaFor(t, accountId), bal += deltaFor(t, accountId))];
+  }
+
   ({int assets, int debts}) netWorth() {
     var a = 0, d = 0;
     for (final v in balances().values) {
@@ -665,6 +746,25 @@ class Ledger extends ChangeNotifier {
 }
 
 /// 카드 한 장의 이번 실적 기간 현황.
+/// 카드 결제 예정: [payDate] 에 [start]~[end] 사용분 [amount] 원.
+class CardBill {
+  CardBill(this.account, this.payDate, this.start, this.end, this.amount, {required this.inProgress});
+  final Account account;
+  final DateTime payDate, start, end;
+  final int amount;
+
+  /// 이용 기간이 아직 안 끝났어요 (지금까지 사용분).
+  final bool inProgress;
+}
+
+/// 계좌 내역 한 줄: 잔액 변화 [delta] 와 그 뒤 잔액 [balance].
+class AccountEntry {
+  AccountEntry(this.txn, this.delta, this.balance);
+  final Txn txn;
+  final int delta;
+  final int balance;
+}
+
 class CardPerf {
   CardPerf(this.account, this.start, this.end, this.spent, this.daysLeft);
   final Account account;

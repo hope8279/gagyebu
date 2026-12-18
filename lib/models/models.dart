@@ -177,6 +177,8 @@ class Account {
     this.perfMin = 0,
     this.perfCap = 0,
     this.perfStart = 1,
+    this.payDay = 0,
+    this.billStart = 1,
   });
 
   final String id;
@@ -196,19 +198,36 @@ class Account {
   /// 실적 기간이 시작하는 날 (1 이면 매월 1일~말일, 14 면 14일~다음 달 13일).
   final int perfStart;
 
-  bool get hasPerf => perfMin > 0 || perfCap > 0;
+  /// 카드 결제일 (매월 며칠에 카드값이 나가는지, 0 이면 안 씀).
+  final int payDay;
 
-  Account copyWith({String? name, AccountGroup? group, int? initial, int? perfMin, int? perfCap, int? perfStart}) =>
-      Account(
-        id: id,
-        name: name ?? this.name,
-        group: group ?? this.group,
-        initial: initial ?? this.initial,
-        sort: sort,
-        perfMin: perfMin ?? this.perfMin,
-        perfCap: perfCap ?? this.perfCap,
-        perfStart: perfStart ?? this.perfStart,
-      );
+  /// 카드 이용 기간이 시작하는 날 (1 이면 1일~말일 사용분, 18 이면 18일~다음 달 17일 사용분).
+  final int billStart;
+
+  bool get hasPerf => perfMin > 0 || perfCap > 0;
+  bool get hasBill => payDay > 0;
+
+  Account copyWith({
+    String? name,
+    AccountGroup? group,
+    int? initial,
+    int? perfMin,
+    int? perfCap,
+    int? perfStart,
+    int? payDay,
+    int? billStart,
+  }) => Account(
+    id: id,
+    name: name ?? this.name,
+    group: group ?? this.group,
+    initial: initial ?? this.initial,
+    sort: sort,
+    perfMin: perfMin ?? this.perfMin,
+    perfCap: perfCap ?? this.perfCap,
+    perfStart: perfStart ?? this.perfStart,
+    payDay: payDay ?? this.payDay,
+    billStart: billStart ?? this.billStart,
+  );
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -219,6 +238,8 @@ class Account {
     'perf_min': perfMin,
     'perf_cap': perfCap,
     'perf_start': perfStart,
+    'pay_day': payDay,
+    'bill_start': billStart,
   };
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
@@ -230,6 +251,8 @@ class Account {
     perfMin: (m['perf_min'] as num?)?.toInt() ?? 0,
     perfCap: (m['perf_cap'] as num?)?.toInt() ?? 0,
     perfStart: ((m['perf_start'] as num?)?.toInt() ?? 1).clamp(1, 28),
+    payDay: ((m['pay_day'] as num?)?.toInt() ?? 0).clamp(0, 28),
+    billStart: ((m['bill_start'] as num?)?.toInt() ?? 1).clamp(1, 28),
   );
 }
 

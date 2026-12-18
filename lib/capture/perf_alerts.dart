@@ -6,7 +6,10 @@ import 'capture.dart' show pushQueueKey, readPushQueue;
 
 /// 카드 실적 알림 하나.
 class PerfAlert {
-  PerfAlert(this.key, this.text);
+  PerfAlert(this.key, this.text, {this.title = '카드 실적'});
+
+  /// 알림 제목 (‘카드 실적’ 또는 ‘카드 결제 예정’).
+  final String title;
 
   /// 같은 알림을 두 번 보내지 않으려는 열쇠 (카드·기간·종류).
   final String key;
@@ -31,6 +34,20 @@ List<PerfAlert> perfAlerts(Ledger l) {
         out.add(PerfAlert('$k:short5', text));
       }
     }
+  }
+  // 카드 결제 예정: 결제일 3일 전부터 결제일까지 한 번
+  for (final b in l.cardBills) {
+    final left = b.payDate.difference(l.today).inDays;
+    if (left < 0 || left > 3 || b.amount <= 0) continue;
+    final p = b.payDate;
+    out.add(
+      PerfAlert(
+        'bill:${b.account.id}:${p.year}-${p.month}-${p.day}',
+        '${b.account.name} ${p.month}월 ${p.day}일 결제 예정 ${won(b.amount)}원 '
+            '(${b.start.month}/${b.start.day}~${b.end.month}/${b.end.day} 사용분)',
+        title: '카드 결제 예정',
+      ),
+    );
   }
   return out;
 }
@@ -69,14 +86,14 @@ Future<int> runPerfCheck(Ledger l, {required Future<void> Function(String title,
   if (fresh.isEmpty) return 0;
   for (final a in fresh) {
     try {
-      await local('카드 실적', a.text);
+      await local(a.title, a.text);
     } catch (_) {}
   }
   final hh = await l.store.getSetting('sync.household');
   if (hh != null && hh.isNotEmpty) {
     final q = await readPushQueue(l);
     for (final a in fresh) {
-      q.add({'kind': 'perf', 'memo': a.text, 'amount': 0});
+      q.add({'kind': 'perf', 'title': a.title, 'memo': a.text, 'amount': 0});
     }
     if (q.length > 20) q.removeRange(0, q.length - 20);
     await l.store.setSetting(pushQueueKey, jsonEncode(q));

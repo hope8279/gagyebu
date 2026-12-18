@@ -14,7 +14,7 @@ class SqliteStore implements LedgerStore {
   final DatabaseFactory? factory;
   late Database _db;
 
-  static const _version = 8;
+  static const _version = 9;
 
   @override
   Future<void> open() async {
@@ -39,6 +39,10 @@ class SqliteStore implements LedgerStore {
             await db.execute('ALTER TABLE accounts ADD COLUMN perf_cap INTEGER');
             await db.execute('ALTER TABLE accounts ADD COLUMN perf_start INTEGER');
           }
+          if (from < 9) {
+            await db.execute('ALTER TABLE accounts ADD COLUMN pay_day INTEGER');
+            await db.execute('ALTER TABLE accounts ADD COLUMN bill_start INTEGER');
+          }
         },
         onCreate: (db, v) async {
           final b = db.batch();
@@ -49,7 +53,7 @@ class SqliteStore implements LedgerStore {
           b.execute('CREATE INDEX txns_date ON txns(date)');
           b.execute('''CREATE TABLE accounts(
             id TEXT PRIMARY KEY, name TEXT NOT NULL, grp INTEGER NOT NULL, initial INTEGER NOT NULL, sort INTEGER,
-            perf_min INTEGER, perf_cap INTEGER, perf_start INTEGER)''');
+            perf_min INTEGER, perf_cap INTEGER, perf_start INTEGER, pay_day INTEGER, bill_start INTEGER)''');
           b.execute('''CREATE TABLE recurring(
             id TEXT PRIMARY KEY, type INTEGER NOT NULL, amount INTEGER NOT NULL, category TEXT,
             account TEXT NOT NULL, to_account TEXT, memo TEXT, day INTEGER NOT NULL, next TEXT NOT NULL)''');

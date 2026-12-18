@@ -410,10 +410,18 @@ void main() {
     await tester.ensureVisible(find.text(card.name).first);
     await tester.tap(find.text(card.name).first);
     await tester.pumpAndSettle();
+    // 계좌를 누르면 세부 화면, 연필을 누르면 수정
+    await tester.tap(find.byKey(const Key('acctEdit')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('perfMin')), '300000');
+    await tester.ensureVisible(find.text('저장'));
     await tester.tap(find.text('저장'));
     await tester.pumpAndSettle();
     expect(l.accountById(card.id)!.perfMin, 300000);
+    // 세부 화면에도, 돌아가면 자산 탭에도 실적 막대
+    expect(find.textContaining('실적 120,000 / 300,000원 · 180,000원 남음'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     expect(find.textContaining('실적 120,000 / 300,000원 · 180,000원 남음'), findsOneWidget);
   });
 }
