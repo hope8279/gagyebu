@@ -117,8 +117,12 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     if (sep >= 0) before = before.substring(sep + 1);
     if (_notAmountBefore.any(before.contains)) continue;
     // ‘451원 적립’, ‘300원 캐시백’ 처럼 받은 혜택은 결제 금액이 아니에요
-    final after = t.substring(m.end, m.end + 6 > t.length ? t.length : m.end + 6);
-    if (RegExp(r'^\s*(적립|캐시백|포인트|리워드|페이백)').hasMatch(after)) continue;
+    // 단, ‘9,000원 캐시백적립 900원’ 처럼 혜택 말 뒤에 금액이 또 오면 그 말은 뒤 금액의 이름이에요
+    final after = t.substring(m.end, m.end + 14 > t.length ? t.length : m.end + 14);
+    if (RegExp(r'^\s*(적립|캐시백|포인트|리워드|페이백)').hasMatch(after) &&
+        !RegExp(r'^\s*(적립|캐시백|포인트|리워드|페이백)+\s*\d').hasMatch(after)) {
+      continue;
+    }
     amount = int.tryParse(m.group(1)!.replaceAll(',', ''));
     if (amount != null && amount > 0) break;
   }
@@ -140,6 +144,8 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
   // 카드사·은행
   var source = '';
   for (final (key, name) in _sources) {
+    // ‘삼성’만으로는 삼성카드인지 몰라요 (삼성스토어 같은 가게 이름). ‘삼성카드’, ‘삼성1234승인’ 일 때만
+    if (key == '삼성' && !RegExp(r'삼성(카드|\s?\d)').hasMatch(t)) continue;
     if (t.contains(key)) {
       source = name;
       break;
@@ -296,6 +302,15 @@ String _clean(String s) {
 
 /// 알림을 보낸 앱 이름·패키지로 카드사·은행을 짐작해요. 모르면 빈 문자열.
 String sourceFromApp(String app) {
+  // 삼성 월렛·삼성페이는 결제 수단일 뿐, 어느 카드인지 알려 주지 않아요 (네이버페이처럼)
+  final low = app.toLowerCase();
+  if (low.contains('spay') ||
+      low.contains('wallet') ||
+      low.contains('samsung pay') ||
+      app.contains('월렛') ||
+      app.contains('삼성페이')) {
+    return '';
+  }
   for (final (key, name) in _sources) {
     if (app.contains(key)) return name;
   }

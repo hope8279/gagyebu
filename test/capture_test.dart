@@ -257,4 +257,63 @@ void main() {
     expect(t.raw, contains('NH카드'));
     expect(t.card, '1*2*'); // 카드사 알림의 번호가 더 확실해요
   });
+
+  group('내가 만든 계좌 이름이 알림에 있으면 그 계좌로', () {
+    const wallet = 'Samsung Wallet com.samsung.android.spay';
+    const hana = '하나카드 com.hanaskcard.paycla';
+    const local = '동네사랑 kr.example.localpay';
+    const walletText = '₩9,000 결제 완료\n동네 분식';
+    const hanaText = '1Q동네분식\n9,000원';
+    const localText = '동네사랑 1Q체크카드\n동네사랑 1Q체크카드(1234) 승인 9,000원 캐시백적립 900원 12/07 12:01 동네분식';
+
+    Future<Account> addLocal(Ledger l) async {
+      final a = l.newAccount('동네사랑', AccountGroup.card, 0);
+      await l.saveAccount(a);
+      return a;
+    }
+
+    test('월렛 → 하나카드 앱 → 지역화폐 알림이 같이 오면 지역화폐 계좌', () async {
+      final (l, c) = await setup();
+      final mine = await addLocal(l);
+      await c.handleText(walletText, now: DateTime(2026, 12, 7, 12, 1, 0), app: wallet);
+      await c.handleText(hanaText, now: DateTime(2026, 12, 7, 12, 1, 1), app: hana);
+      final r = await c.handleText(localText, now: DateTime(2026, 12, 7, 12, 1, 2), app: local);
+      expect(r.outcome, CaptureOutcome.duplicate);
+      expect(l.txns.length, 1);
+      expect(l.txns.single.accountId, mine.id);
+      expect(l.txns.single.amount, 9000);
+    });
+
+    test('지역화폐 알림이 먼저 와도 뒤에 온 하나카드 앱 알림이 바꾸지 않아요', () async {
+      final (l, c) = await setup();
+      final mine = await addLocal(l);
+      await c.handleText(localText, now: DateTime(2026, 12, 7, 12, 1, 0), app: local);
+      await c.handleText(hanaText, now: DateTime(2026, 12, 7, 12, 1, 1), app: hana);
+      await c.handleText(walletText, now: DateTime(2026, 12, 7, 12, 1, 2), app: wallet);
+      expect(l.txns.length, 1);
+      expect(l.txns.single.accountId, mine.id);
+    });
+
+    test('삼성 월렛 알림만 오면 삼성카드 계좌를 만들지 않아요', () async {
+      final (l, c) = await setup();
+      await c.handleText(walletText, now: DateTime(2026, 12, 7, 12, 1, 0), app: wallet);
+      expect(l.accounts.any((a) => a.name == '삼성카드'), isFalse);
+    });
+
+    test('가게 이름의 ‘삼성’ 은 삼성카드가 아니에요, ‘삼성1234승인’ 은 삼성카드', () async {
+      final (l, c) = await setup();
+      await c.handleText('하나카드 승인 30,000원 동네삼성스토어', now: DateTime(2026, 12, 7, 12, 0), app: hana);
+      expect(l.accountName(l.txns.single.accountId), '하나카드');
+      await c.handleText('삼성1234승인 홍*동 5,000원 일시불 12/07 13:00 동네빵집', now: DateTime(2026, 12, 7, 13, 0));
+      expect(l.accounts.any((a) => a.name == '삼성카드'), isTrue);
+    });
+
+    test('‘현금’, ‘신용카드’ 같은 일반 이름은 이름으로 찾지 않아요', () async {
+      final (l, c) = await setup();
+      final cash = l.newAccount('현금', AccountGroup.cash, 0);
+      await l.saveAccount(cash);
+      await c.handleText('하나카드 승인 7,000원 현금영수증 동네약국', now: DateTime(2026, 12, 7, 12, 0), app: hana);
+      expect(l.txns.single.accountId, isNot(cash.id));
+    });
+  });
 }

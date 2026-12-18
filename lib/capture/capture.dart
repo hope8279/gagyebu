@@ -90,19 +90,57 @@ class Capturer {
     return null;
   }
 
+  /// 아무 알림에나 들어갈 수 있는 일반적인 계좌 이름은 이름으로 찾지 않아요.
+  /// 결제 앱 이름도 빼요: 어느 카드에서 돈이 나갔는지는 카드사 알림이 더 확실해요.
+  static const _genericNames = {
+    '현금', '신용카드', '체크카드', '카드', '통장', '계좌', '은행', '지갑', '기본', //
+    '토스', '토스페이', '카카오페이', '네이버페이', '페이코', '삼성페이', '월렛', '삼성월렛',
+  };
+
+  /// 알림 글(또는 보낸 앱 이름)에 내가 만든 계좌 이름이 그대로 있으면 그 계좌. 여럿이면 긴 이름.
+  Account? ownAccount(String text) {
+    final flat = text.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    if (flat.isEmpty) return null;
+    Account? best;
+    var bestLen = 0;
+    for (final a in ledger.accounts) {
+      final n = a.name.replaceAll(RegExp(r'\s'), '').toLowerCase();
+      if (n.length < 2 || _genericNames.contains(n)) continue;
+      if (flat.contains(n) && n.length > bestLen) {
+        best = a;
+        bestLen = n.length;
+      }
+    }
+    return best;
+  }
+
+  /// 계좌를 얼마나 확실히 알아냈나: 2 = 알림 글에 계좌 이름, 1 = 보낸 앱 이름에 계좌 이름, 0 = 아님.
+  int _ownScore(Account a, String raw, String app) {
+    if (ownAccount(raw)?.id == a.id) return 2;
+    if (ownAccount(app)?.id == a.id) return 1;
+    return 0;
+  }
+
   /// 먼저 기록된 내역에 빠진 정보(가게 이름, 카드사 계좌)를 채우고 원문을 덧붙여요.
-  Future<Txn> _merge(Txn t, ParsedPayment p) async {
+  Future<Txn> _merge(Txn t, ParsedPayment p, {String app = ''}) async {
     var memo = t.memo;
     if (memo.trim().isEmpty && p.merchant.isNotEmpty) memo = p.merchant;
     // 계좌는 실제로 돈이 나간 카드를 우선해요 (토스·삼성페이 알림 + 카드사 알림이면 카드사 쪽)
     var accountId = t.accountId;
-    if (p.source.isNotEmpty) {
-      final cur = ledger.accounts.where((a) => a.id == t.accountId).firstOrNull;
+    final cur = ledger.accounts.where((a) => a.id == t.accountId).firstOrNull;
+    // 1) 내가 만든 계좌 이름이 들어 있는 알림이 가장 확실해요 (먼저 정한 것보다 확실할 때만 바꿔요)
+    final own = ownAccount(p.raw) ?? ownAccount(app);
+    final curScore = cur == null ? 0 : _ownScore(cur, t.raw, '');
+    if (own != null) {
+      final newScore = _ownScore(own, p.raw, app);
+      if (own.id != t.accountId && newScore > curScore) accountId = own.id;
+    } else if (curScore == 0 && p.source.isNotEmpty) {
+      // 2) 카드사 이름: 실제로 돈이 나간 카드를 우선해요
       final key = p.source.replaceAll(RegExp(r'카드$|뱅크$'), '').replaceAll('KB', '').trim();
       final matches = cur != null && (cur.name.contains(key) || cur.name.contains(p.source));
       final newIsCard = p.source.endsWith('카드');
       final curIsCard = cur != null && cur.name.contains('카드') && cur.name != '신용카드' && cur.name != '카드';
-      if (!matches && (cur == null || newIsCard || !curIsCard)) accountId = await accountFor(p);
+      if (!matches && (cur == null || newIsCard || !curIsCard)) accountId = await accountFor(p, app: app);
     }
     final raw = [t.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
     var category = t.category;
@@ -131,13 +169,13 @@ class Capturer {
     if (seen.contains(p.dedupeKey)) {
       // 같은 결제를 다른 앱이 같은 분에 또 알려 줬어요 → 빠진 정보(카드사 계좌 등)만 채워요
       final same = at == null || p.kind == PayKind.cancel ? null : await _sameRecent(p, at);
-      return CaptureResult(CaptureOutcome.duplicate, same == null ? null : await _merge(same, p));
+      return CaptureResult(CaptureOutcome.duplicate, same == null ? null : await _merge(same, p, app: app));
     }
     if (at != null && p.kind != PayKind.cancel) {
       final same = await _sameFromOtherApp(p, at, app);
       if (same != null) {
         await _remember(p.dedupeKey);
-        return CaptureResult(CaptureOutcome.duplicate, await _merge(same, p));
+        return CaptureResult(CaptureOutcome.duplicate, await _merge(same, p, app: app));
       }
     }
     await _remember(p.dedupeKey);
@@ -158,7 +196,7 @@ class Capturer {
       return CaptureResult(CaptureOutcome.cancelled, marked);
     }
 
-    final t = await toTxn(p, checked: false);
+    final t = await toTxn(p, checked: false, app: app);
     await ledger.saveTxn(t);
     if (at != null) await _rememberRecent(t, p, at, app);
     await queuePush(ledger, t);
@@ -193,8 +231,8 @@ class Capturer {
 
   /// 결제 → 내역 (저장은 안 해요). 붙여넣기 화면에서 미리 채울 때도 써요.
   /// 자동 기록은 [checked] 를 false 로 둬서 나중에 ‘자동 기록 확인’에서 볼 수 있어요.
-  Future<Txn> toTxn(ParsedPayment p, {bool checked = true}) async {
-    final accountId = await accountFor(p);
+  Future<Txn> toTxn(ParsedPayment p, {bool checked = true, String app = ''}) async {
+    final accountId = await accountFor(p, app: app);
     final type = p.kind == PayKind.income ? TxType.income : TxType.expense;
     // 1) 가게별로 기억한 분류  2) 예전에 확인한 같은 가게 내역
     var history = ledger.rememberedCategory(type, p.merchant);
@@ -223,7 +261,10 @@ class Capturer {
   }
 
   /// 카드사·은행 이름에 맞는 계좌. 없으면 만들어요.
-  Future<String> accountFor(ParsedPayment p) async {
+  /// 먼저 알림 글·보낸 앱 이름에서 내가 만든 계좌 이름을 찾고, 없으면 카드사 이름으로 찾아요.
+  Future<String> accountFor(ParsedPayment p, {String app = ''}) async {
+    final own = ownAccount(p.raw) ?? ownAccount(app);
+    if (own != null) return own.id;
     final src = p.source;
     if (src.isEmpty) {
       return (ledger.accounts.where((a) => a.group == AccountGroup.card).firstOrNull ?? ledger.accounts.firstOrNull)
