@@ -55,6 +55,20 @@ jobs:
           fi
       - run: flutter build apk --release --build-number=$((100 + ${{ github.run_number }})) ${{ env.DEFINES }}
       - run: cp build/app/outputs/flutter-apk/app-release.apk gagyebu.apk
+      - name: 앱 안 업데이트용 버전 정보 (version.json)
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          v = re.search(r'^version:\s*([^+\s]+)', open('pubspec.yaml', encoding='utf-8').read(), re.M).group(1)
+          sha = hashlib.sha256(open('gagyebu.apk', 'rb').read()).hexdigest()
+          notes = (os.environ.get('MSG') or '').strip().splitlines()
+          info = {'version': v, 'build': 100 + int(os.environ['BUILD']), 'sha256': sha, 'notes': notes[0] if notes else ''}
+          json.dump(info, open('version.json', 'w', encoding='utf-8'), ensure_ascii=False)
+          print(info)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: gagyebu-android-apk
@@ -67,7 +81,9 @@ jobs:
           tag_name: latest
           name: 나의 가계부 (최신)
           body: 폰에서 gagyebu.apk 를 눌러 받고 설치하세요. 업데이트도 같은 방법으로 덮어 설치하면 기록은 그대로 남아요.
-          files: gagyebu.apk
+          files: |
+            gagyebu.apk
+            version.json
           make_latest: true
 
   web:

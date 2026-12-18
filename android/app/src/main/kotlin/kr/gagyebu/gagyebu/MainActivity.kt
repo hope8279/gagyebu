@@ -58,6 +58,22 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gagyebu/update").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "info" -> Thread {
+                    val s = AppUpdate.fetchInfo()
+                    runOnUiThread { result.success(s) }
+                }.start()
+                "canInstall" -> result.success(AppUpdate.canInstall(this))
+                "installSettings" -> { AppUpdate.openInstallSettings(this); result.success(null) }
+                "download" -> { AppUpdate.startDownload(this, call.argument<String>("sha256") ?: ""); result.success(null) }
+                "progress" -> result.success(
+                    mapOf("state" to AppUpdate.state, "got" to AppUpdate.got, "total" to AppUpdate.total, "error" to AppUpdate.error),
+                )
+                "install" -> result.success(AppUpdate.install(this))
+                else -> result.notImplemented()
+            }
+        }
         PerfAlarm.schedule(applicationContext) // 하루 한 번 카드 실적 확인
         CaptureQueue.onNew = { channel?.invokeMethod("captured", null) }
         CaptureQueue.onReload = { channel?.invokeMethod("reload", null) }

@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+
+import '../update/updater.dart';
+
 import 'package:provider/provider.dart';
 
 import '../version.dart';
@@ -505,11 +508,21 @@ class VersionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 24),
-    child: Text(
-      '나의 가계부 버전 $appVersionText',
-      key: const Key('version'),
-      textAlign: TextAlign.center,
-      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+    child: Column(
+      children: [
+        Text(
+          '나의 가계부 버전 $appVersionText',
+          key: const Key('version'),
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13),
+        ),
+        if (appUpdater != null)
+          TextButton(
+            key: const Key('checkUpdate'),
+            onPressed: () => checkUpdateNow(context),
+            child: const Text('업데이트 확인'),
+          ),
+      ],
     ),
   );
 }

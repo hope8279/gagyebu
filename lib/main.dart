@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'update/updater.dart';
+
 import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart' show GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +44,8 @@ Future<void> main() async {
   }
   final sync = SyncService(remote, ledger);
   final capture = AndroidCapture(Capturer(ledger));
+  // Android 설치형 앱: 앱 안 업데이트 (Releases 에서 새 버전 받기)
+  if (capture.supported) appUpdater = AppUpdater(ChannelUpdatePlatform(), store);
   runApp(GagyebuApp(ledger: ledger, sync: sync, capture: capture));
 
   await ledger.load(runRecurringNow: false);

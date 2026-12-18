@@ -11,6 +11,7 @@ import 'calendar_view.dart';
 import 'daily_view.dart';
 import 'entry_sheet.dart';
 import 'format.dart';
+import '../update/updater.dart' show maybeAskUpdate;
 import 'push_card.dart' show maybeAskPush;
 import 'review_screen.dart';
 import 'stats_view.dart';
@@ -32,7 +33,11 @@ class _HomeScreenState extends State<HomeScreen> {
     cap.onResults = _showCaptured;
     // 웹앱: 가족 가계부에 들어가 있으면 결제 알림을 받을지 한 번 물어봐요
     _sync = context.read<SyncService>()..addListener(_askPush);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _askPush());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _askPush();
+      // Android 앱: 하루 한 번 새 버전 확인
+      if (mounted) maybeAskUpdate(context);
+    });
     // 앱이 꺼져 있는 동안 결제 알림으로 기록된 것 알려 주기
     if (cap.supported) {
       cap.takeUnseen().then((u) {

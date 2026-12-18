@@ -68,7 +68,11 @@ object PerfAlarm {
 class PerfAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> PerfAlarm.schedule(ctx)
+            Intent.ACTION_BOOT_COMPLETED -> PerfAlarm.schedule(ctx)
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                PerfAlarm.schedule(ctx)
+                AppUpdate.afterUpdate(ctx)
+            }
             PerfAlarm.ACTION -> BackgroundRunner.start(ctx)
         }
     }
