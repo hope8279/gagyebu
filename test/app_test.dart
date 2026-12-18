@@ -94,6 +94,9 @@ void main() {
 
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
+    // 가족 가계부는 자산 탭 ⚙ 설정 안에
+    await tester.tap(find.byKey(const Key('openSettings')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('familyCard')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('displayName')), '아빠');
@@ -184,12 +187,20 @@ void main() {
     expect(find.byKey(const Key('rawMessage')), findsOneWidget);
   });
 
-  testWidgets('자산 탭 위쪽에 버전이 보여요', (tester) async {
+  testWidgets('자산 탭: 계좌·반복은 상자로, 버전·데이터·가족은 ⚙ 설정에', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('versionTop')), findsOneWidget);
-    expect(find.textContaining('버전 '), findsWidgets);
+    expect(find.byKey(const Key('accountsBox')), findsOneWidget);
+    expect(find.text('매월 반복'), findsOneWidget);
+    expect(find.text('CSV로 내보내기'), findsNothing);
+    expect(find.byKey(const Key('attention')), findsNothing); // 확인할 게 없으면 안내도 없어요
+    await tester.tap(find.byKey(const Key('openSettings')));
+    await tester.pumpAndSettle();
+    expect(find.text('설정'), findsOneWidget);
+    expect(find.byKey(const Key('familyCard')), findsOneWidget);
+    expect(find.text('CSV로 내보내기'), findsOneWidget);
+    expect(find.byKey(const Key('version')), findsOneWidget);
   });
 
   testWidgets('받은 알림 ‘다시 읽기’로 빈 메모·분류를 채워요', (tester) async {

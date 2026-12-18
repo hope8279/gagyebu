@@ -10,7 +10,10 @@ import 'push_card.dart';
 
 /// 자산 탭 맨 위에 보이는 가족 공유 상태 카드.
 class FamilyCard extends StatelessWidget {
-  const FamilyCard({super.key});
+  const FamilyCard({super.key, this.inBox = false});
+
+  /// 설정 화면의 상자 안: 테두리 없이 한 줄로.
+  final bool inBox;
 
   @override
   Widget build(BuildContext context) {
@@ -27,18 +30,20 @@ class FamilyCard extends StatelessWidget {
         '${s.memberNames.isEmpty ? h.displayName : s.memberNames.join(', ')}${s.pending > 0 ? ' · 보낼 기록 ${s.pending}건' : ''}',
       ),
     };
+    final tile = ListTile(
+      key: const Key('familyCard'),
+      leading: Icon(icon, color: s.status == SyncStatus.error ? AppColors.expense(context) : AppColors.band(context)),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(sub, style: TextStyle(color: muted)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FamilyScreen())),
+    );
+    if (inBox) return tile;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       elevation: 0,
       color: AppColors.soft(context),
-      child: ListTile(
-        key: const Key('familyCard'),
-        leading: Icon(icon, color: s.status == SyncStatus.error ? AppColors.expense(context) : AppColors.band(context)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(sub, style: TextStyle(color: muted)),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FamilyScreen())),
-      ),
+      child: tile,
     );
   }
 }

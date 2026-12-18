@@ -5,15 +5,14 @@ import '../update/updater.dart';
 
 import 'package:provider/provider.dart';
 
+import '../sync/sync_service.dart';
 import '../version.dart';
-
-import 'package:share_plus/share_plus.dart';
+import 'settings_screen.dart';
 
 import '../capture/android_capture.dart';
 import '../models/models.dart';
 import '../state/ledger.dart';
 import 'capture_settings.dart';
-import 'family_screen.dart';
 import 'format.dart';
 import 'stats_view.dart' show ThousandsFormatter, parseWon;
 
@@ -49,17 +48,19 @@ class AssetsHeader extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
-                  Text(
+                  const Text(
                     '자산',
                     style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
                   ),
-                  Spacer(),
-                  Text(
-                    '버전 $appVersionText',
-                    key: Key('versionTop'),
-                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  const Spacer(),
+                  IconButton(
+                    key: const Key('openSettings'),
+                    tooltip: '설정',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.settings_outlined, color: Colors.white),
+                    onPressed: () => openSettings(context),
                   ),
                 ],
               ),
@@ -127,161 +128,205 @@ class AssetsView extends StatelessWidget {
       for (final g in AccountGroup.values)
         if (l.accounts.any((a) => a.group == g)) g,
     ];
+    final bills = l.cardBills;
 
-    Widget section(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 6),
+    Widget groupTitle(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
       child: Text(
-        title,
+        t,
         style: TextStyle(color: muted, fontSize: 13, fontWeight: FontWeight.w600),
       ),
     );
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 96),
-      children: [
-        const FamilyCard(),
-        const _AutoCaptureCard(),
-        if (l.cardBills.isNotEmpty) ...[
-          section('다음 카드 결제 예정'),
-          for (final b in l.cardBills)
-            ListTile(
-              key: Key('bill-${b.account.id}'),
-              title: Text(b.account.name),
-              subtitle: Text(billPeriodText(b)),
-              trailing: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text('${won(b.amount)}원', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                  Text('${b.payDate.month}월 ${b.payDate.day}일 결제', style: TextStyle(color: muted, fontSize: 12)),
-                ],
-              ),
-              onTap: () => openAccountDetail(context, b.account),
-            ),
-          if (l.cardBills.length > 1)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Row(
-                children: [
-                  Text('합계', style: TextStyle(color: muted)),
-                  const Spacer(),
-                  Text(
-                    '${won(l.cardBills.fold<int>(0, (s, b) => s + b.amount))}원',
-                    key: const Key('billTotal'),
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+    return Material(
+      color: pageBackground(context),
+      child: ListView(
+        padding: const EdgeInsets.only(top: 4, bottom: 96),
+        children: [
+          const AttentionBanner(),
+          SectionBox(
+            title: '계좌',
+            key: const Key('accountsBox'),
+            children: [
+              for (final g in groups) ...[
+                groupTitle(g.label),
+                for (final a in l.accounts.where((a) => a.group == g))
+                  ListTile(
+                    title: Text(a.name),
+                    subtitle: a.hasPerf ? CardPerfBar(l.perfOf(a)) : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${(bal[a.id] ?? 0) < 0 ? '−' : ''}${won((bal[a.id] ?? 0).abs())}원',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 16,
+                            color: (bal[a.id] ?? 0) < 0 ? AppColors.expense(context) : null,
+                          ),
+                        ),
+                        Icon(Icons.chevron_right, color: muted, size: 20),
+                      ],
+                    ),
+                    onTap: () => openAccountDetail(context, a),
                   ),
-                ],
+              ],
+              const Divider(height: 1),
+              TextButton.icon(
+                onPressed: () => showAccountSheet(context, null),
+                icon: const Icon(Icons.add),
+                label: const Text('계좌 추가'),
               ),
-            ),
-        ],
-        for (final g in groups) ...[
-          section(g.label),
-          for (final a in l.accounts.where((a) => a.group == g))
-            ListTile(
-              title: Text(a.name),
-              subtitle: a.hasPerf ? CardPerfBar(l.perfOf(a)) : null,
-              trailing: Text(
-                '${(bal[a.id] ?? 0) < 0 ? '−' : ''}${won((bal[a.id] ?? 0).abs())}원',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                  color: (bal[a.id] ?? 0) < 0 ? AppColors.expense(context) : null,
-                ),
-              ),
-              onTap: () => openAccountDetail(context, a),
-            ),
-        ],
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: OutlinedButton.icon(
-            onPressed: () => showAccountSheet(context, null),
-            icon: const Icon(Icons.add),
-            label: const Text('계좌 추가'),
+            ],
           ),
-        ),
-        section('매월 반복'),
-        if (l.recurring.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text('내역을 입력할 때 ‘매월 반복’을 켜면 여기에 보여요.', style: TextStyle(color: muted, fontSize: 14)),
-          ),
-        for (final r in l.recurring)
-          ListTile(
-            leading: Dot(r.type == TxType.transfer ? transferColor : categoryColor(r.type, r.category), size: 10),
-            title: Text(r.memo.isEmpty ? (r.type == TxType.transfer ? '이체' : r.category) : r.memo),
-            subtitle: Text('매월 ${r.day}일 · 다음 ${r.next.month}/${r.next.day} · ${l.accountName(r.accountId)}'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+          if (bills.isNotEmpty)
+            SectionBox(
+              title: '다음 카드 결제 예정',
+              trailing: bills.length > 1
+                  ? Text(
+                      '합계 ${won(bills.fold<int>(0, (s, b) => s + b.amount))}원',
+                      key: const Key('billTotal'),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    )
+                  : null,
               children: [
-                Text(
-                  '${won(r.amount)}원',
-                  style: TextStyle(
-                    color: AppColors.forType(context, r.type),
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
+                for (final b in bills)
+                  ListTile(
+                    key: Key('bill-${b.account.id}'),
+                    title: Text(b.account.name),
+                    subtitle: Text(billPeriodText(b)),
+                    trailing: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('${won(b.amount)}원', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                        Text('${b.payDate.month}월 ${b.payDate.day}일 결제', style: TextStyle(color: muted, fontSize: 12)),
+                      ],
+                    ),
+                    onTap: () => openAccountDetail(context, b.account),
                   ),
-                ),
-                IconButton(
-                  tooltip: '반복 그만하기',
-                  icon: const Icon(Icons.close),
-                  onPressed: () async {
-                    final ok = await _confirm(context, '반복을 그만할까요?', '이미 기록된 내역은 그대로 남아요.');
-                    if (ok) await l.deleteRecurring(r.id);
-                  },
-                ),
               ],
             ),
-          ),
-        section('데이터'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            l.shared ? '가족 가계부와 맞춰져요. 전체 ${l.txns.length}건.' : '모든 기록은 이 휴대폰 안에만 저장돼요. 전체 ${l.txns.length}건.',
-            style: TextStyle(color: muted, fontSize: 14),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          SectionBox(
+            title: '매월 반복',
             children: [
-              FilledButton.tonalIcon(
-                onPressed: () => SharePlus.instance.share(ShareParams(text: l.exportCsv(), subject: '가계부 내보내기.csv')),
-                icon: const Icon(Icons.ios_share),
-                label: const Text('CSV로 내보내기'),
-              ),
-              if (l.shared)
-                const SizedBox.shrink()
-              else if (l.hasSample)
-                TextButton(
-                  style: TextButton.styleFrom(foregroundColor: AppColors.expense(context)),
-                  onPressed: () async {
-                    if (await _confirm(context, '예시 데이터를 지울까요?', '모든 예시 내역과 반복 거래가 지워지고, 계좌 잔액은 0원이 돼요.')) {
-                      await l.clearAll();
-                    }
-                  },
-                  child: const Text('예시 지우고 새로 시작'),
-                )
-              else
-                TextButton(
-                  onPressed: () async {
-                    if (await _confirm(context, '예시 데이터로 바꿀까요?', '지금까지의 기록이 모두 지워지고 예시 데이터로 바뀌어요.')) {
-                      await l.loadSample();
-                    }
-                  },
-                  child: const Text('예시 데이터 채우기'),
+              if (l.recurring.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Text('내역을 입력할 때 ‘매월 반복’을 켜면 여기에 보여요.', style: TextStyle(color: muted, fontSize: 14)),
+                ),
+              for (final r in l.recurring)
+                ListTile(
+                  leading: Dot(r.type == TxType.transfer ? transferColor : categoryColor(r.type, r.category), size: 10),
+                  title: Text(r.memo.isEmpty ? (r.type == TxType.transfer ? '이체' : r.category) : r.memo),
+                  subtitle: Text('매월 ${r.day}일 · 다음 ${r.next.month}/${r.next.day} · ${l.accountName(r.accountId)}'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${won(r.amount)}원',
+                        style: TextStyle(
+                          color: AppColors.forType(context, r.type),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '반복 그만하기',
+                        icon: const Icon(Icons.close),
+                        onPressed: () async {
+                          final ok = await confirmDialog(context, '반복을 그만할까요?', '이미 기록된 내역은 그대로 남아요.');
+                          if (ok) await l.deleteRecurring(r.id);
+                        },
+                      ),
+                    ],
+                  ),
                 ),
             ],
           ),
-        ),
-        const VersionLabel(),
-      ],
+        ],
+      ),
     );
   }
 }
 
-Future<bool> _confirm(BuildContext context, String title, String body) async =>
+/// 자산·설정 화면의 바탕 (상자가 도드라지게 옅은 회색).
+Color pageBackground(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF060A08) : const Color(0xFFF2F4F3);
+
+/// 제목이 있는 흰 둥근 상자 한 구역.
+class SectionBox extends StatelessWidget {
+  const SectionBox({super.key, required this.title, required this.children, this.trailing});
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+    // Material 이라야 안의 목록을 눌렀을 때 물결 효과가 보여요
+    child: Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Row(
+              children: [
+                Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                ?trailing,
+              ],
+            ),
+          ),
+          ...children,
+          const SizedBox(height: 4),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 확인이 필요할 때만 자산 탭 위에 한 줄: 자동 인식 꺼짐, 놓친 결제 알림, 가족 동기화 문제.
+class AttentionBanner extends StatelessWidget {
+  const AttentionBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.watch<AndroidCapture>();
+    final s = context.watch<SyncService>();
+    final msgs = [
+      if (c.supported && !c.enabled) '결제 알림 자동 인식이 꺼져 있어요',
+      if (c.supported && c.enabled && c.missed > 0) '꺼져 있는 앱에서 온 결제 알림 ${c.missed}건을 놓쳤어요',
+      if (s.household != null && s.status == SyncStatus.error) '가족 가계부와 맞추지 못했어요',
+    ];
+    if (msgs.isEmpty) return const SizedBox.shrink();
+    final err = Theme.of(context).colorScheme.error;
+    return Padding(
+      key: const Key('attention'),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: Material(
+        color: err.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: err.withValues(alpha: 0.3)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: Icon(Icons.error_outline, color: err),
+          title: Text(msgs.join('\n'), style: TextStyle(color: err, fontSize: 14, height: 1.4)),
+          trailing: Icon(Icons.chevron_right, color: err),
+          onTap: () => openSettings(context),
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> confirmDialog(BuildContext context, String title, String body) async =>
     await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -511,75 +556,75 @@ class _AccountFormState extends State<_AccountForm> {
 }
 
 /// Android: 카드 결제 알림 자동 인식 켜기.
-class _AutoCaptureCard extends StatelessWidget {
-  const _AutoCaptureCard();
+class AutoCaptureCard extends StatelessWidget {
+  const AutoCaptureCard({super.key});
 
   @override
   Widget build(BuildContext context) {
     final c = context.watch<AndroidCapture>();
     if (!c.supported) return const SizedBox.shrink();
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      elevation: 0,
-      color: AppColors.soft(context),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  c.enabled ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
-                  color: c.enabled ? AppColors.band(context) : muted,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    c.enabled ? '결제 알림 자동 인식 켜짐' : '결제 알림 자동 인식',
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+    return SectionBox(
+      title: '결제 알림 자동 인식',
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    c.enabled ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                    color: c.enabled ? AppColors.band(context) : muted,
                   ),
-                ),
-                if (!c.enabled) FilledButton(onPressed: c.openSettings, child: const Text('켜기')),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              c.enabled
-                  ? '카드 승인·입금 알림과 문자가 오면 자동으로 기록해요. 같은 결제가 문자와 앱 알림으로 두 번 와도 한 번만 들어가요.'
-                  : '‘켜기’ → 목록에서 ‘나의 가계부’ → 허용. 회색으로 막혀 있으면 아래 ‘앱 정보’에서 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.',
-              style: TextStyle(color: muted, fontSize: 14, height: 1.5),
-            ),
-            if (c.enabled && c.missed > 0)
-              Padding(
-                key: const Key('missedHint'),
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  '꺼져 있는 앱에서 온 결제 알림 ${c.missed}건을 놓쳤어요. ‘알림 설정’에서 그 앱을 켜 주세요.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 14, height: 1.5),
-                ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      c.enabled ? '결제 알림 자동 인식 켜짐' : '결제 알림 자동 인식',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                    ),
+                  ),
+                  if (!c.enabled) FilledButton(onPressed: c.openSettings, child: const Text('켜기')),
+                ],
               ),
-            Row(
-              children: [
-                if (!c.enabled)
-                  TextButton(
-                    onPressed: c.openAppInfo,
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    child: const Text('앱 정보 열기'),
+              const SizedBox(height: 6),
+              Text(
+                c.enabled
+                    ? '카드 승인·입금 알림과 문자가 오면 자동으로 기록해요. 같은 결제가 문자와 앱 알림으로 두 번 와도 한 번만 들어가요.'
+                    : '‘켜기’ → 목록에서 ‘나의 가계부’ → 허용. 회색으로 막혀 있으면 아래 ‘앱 정보’에서 오른쪽 위 ⋮ → ‘제한된 설정 허용’을 먼저 눌러 주세요.',
+                style: TextStyle(color: muted, fontSize: 14, height: 1.5),
+              ),
+              if (c.enabled && c.missed > 0)
+                Padding(
+                  key: const Key('missedHint'),
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '꺼져 있는 앱에서 온 결제 알림 ${c.missed}건을 놓쳤어요. ‘알림 설정’에서 그 앱을 켜 주세요.',
+                    style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 14, height: 1.5),
                   ),
-                const Spacer(),
-                TextButton.icon(
-                  key: const Key('captureSettings'),
-                  onPressed: () => openCaptureSettings(context),
-                  icon: const Icon(Icons.tune, size: 18),
-                  label: const Text('알림 설정'),
                 ),
-              ],
-            ),
-          ],
+              Row(
+                children: [
+                  if (!c.enabled)
+                    TextButton(
+                      onPressed: c.openAppInfo,
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      child: const Text('앱 정보 열기'),
+                    ),
+                  const Spacer(),
+                  TextButton.icon(
+                    key: const Key('captureSettings'),
+                    onPressed: () => openCaptureSettings(context),
+                    icon: const Icon(Icons.tune, size: 18),
+                    label: const Text('알림 설정'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -590,7 +635,7 @@ class VersionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24),
+    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
     child: Column(
       children: [
         Text(

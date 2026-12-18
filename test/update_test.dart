@@ -120,6 +120,8 @@ void main() {
     expect(find.text('새 버전 9.9.9이 있어요'), findsNothing);
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('openSettings')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('checkUpdate')), 300);
     await tester.tap(find.byKey(const Key('checkUpdate')));
     await tester.pumpAndSettle();
@@ -149,6 +151,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('openSettings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('version')), findsOneWidget);
     expect(find.byKey(const Key('checkUpdate')), findsNothing);
   });
 }

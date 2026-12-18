@@ -178,7 +178,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('missedHint')), findsOneWidget);
+    // 자산 탭 위 한 줄 안내 → 누르면 설정의 자동 인식 상자에 자세히
+    expect(find.byKey(const Key('attention')), findsOneWidget);
     expect(find.textContaining('3건을 놓쳤어요'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('attention')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('missedHint')), findsOneWidget);
   });
 }
