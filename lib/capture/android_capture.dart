@@ -114,6 +114,18 @@ class AndroidCapture extends ChangeNotifier {
     if (on) await drain(); // 켠 앱의 알림이 알림창에 남아 있었으면 바로 기록돼요
   }
 
+  /// 이 앱은 놓친 알림을 세지 않아요 (쇼핑 앱 광고처럼 결제가 아닌 알림).
+  Future<void> ignoreMissed(String pkg) async {
+    await _ch.invokeMethod('ignoreMissed', {'pkg': pkg});
+    await refreshMissed();
+  }
+
+  /// 지금까지 센 놓친 알림을 모두 지워요.
+  Future<void> clearMissed() async {
+    await _ch.invokeMethod('clearMissed');
+    await refreshMissed();
+  }
+
   Future<void> refreshMissed({bool notify = true}) async {
     if (!supported) return;
     try {

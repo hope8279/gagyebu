@@ -45,6 +45,14 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "missed" -> result.success(AppFilter.missedTotal(this))
+                "ignoreMissed" -> {
+                    AppFilter.ignoreMissed(this, call.argument<String>("pkg") ?: "")
+                    result.success(null)
+                }
+                "clearMissed" -> {
+                    AppFilter.clearMissed(this)
+                    result.success(null)
+                }
                 "notify" -> {
                     PerfNotify.show(this, call.argument<String>("title") ?: "", call.argument<String>("body") ?: "")
                     result.success(null)

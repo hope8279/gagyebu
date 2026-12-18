@@ -84,6 +84,21 @@ class _AppsTabState extends State<_AppsTab> {
     await _c.setApp(a.pkg, on);
   }
 
+  /// 이 앱은 앞으로 놓친 알림을 세지 않아요.
+  Future<void> _ignore(CaptureApp a) async {
+    setState(() => a.missed = 0);
+    await _c.ignoreMissed(a.pkg);
+  }
+
+  Future<void> _clearMissed() async {
+    setState(() {
+      for (final a in _apps ?? <CaptureApp>[]) {
+        a.missed = 0;
+      }
+    });
+    await _c.clearMissed();
+  }
+
   Future<void> _add() async {
     List<CaptureApp> all;
     try {
@@ -173,16 +188,43 @@ class _AppsTabState extends State<_AppsTab> {
               padding: EdgeInsets.all(32),
               child: Center(child: Text('금융 앱을 찾지 못했어요. + 로 추가해 주세요.')),
             )
-          else
+          else ...[
+            if (apps.any((a) => !a.enabled && a.missed > 0))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '꺼진 앱에서 결제처럼 보이는 알림이 왔어요. 카드 앱이면 켜고, 아니면 무시해 주세요.',
+                        style: TextStyle(color: muted, fontSize: 13),
+                      ),
+                    ),
+                    TextButton(key: const Key('clearMissed'), onPressed: _clearMissed, child: const Text('모두 확인')),
+                  ],
+                ),
+              ),
             for (final a in apps)
               SwitchListTile(
                 key: Key('app-${a.pkg}'),
                 secondary: _AppIcon(a),
                 title: Text(a.label),
                 subtitle: !a.enabled && a.missed > 0
-                    ? Text(
-                        '결제처럼 보이는 알림 ${a.missed}건을 놓쳤어요. 켜 주세요.',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ? Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '결제처럼 보이는 알림 ${a.missed}건',
+                              style: TextStyle(color: Theme.of(context).colorScheme.error),
+                            ),
+                          ),
+                          TextButton(
+                            key: Key('ignore-${a.pkg}'),
+                            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                            onPressed: () => _ignore(a),
+                            child: const Text('무시'),
+                          ),
+                        ],
                       )
                     : a.kind == 'sms'
                     ? const Text('문자')
@@ -190,6 +232,7 @@ class _AppsTabState extends State<_AppsTab> {
                 value: a.enabled,
                 onChanged: (v) => _toggle(a, v),
               ),
+          ],
         ],
       ),
     );

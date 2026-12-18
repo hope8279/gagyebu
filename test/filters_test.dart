@@ -126,7 +126,7 @@ void main() {
 
     expect(find.text('가짜카드'), findsOneWidget);
     // 꺼진 앱이 결제 알림을 보냈으면 알려 줘요
-    expect(find.text('결제처럼 보이는 알림 2건을 놓쳤어요. 켜 주세요.'), findsOneWidget);
+    expect(find.text('결제처럼 보이는 알림 2건'), findsOneWidget);
     await tester.tap(find.byKey(const Key('app-com.example.newbank')));
     await tester.pumpAndSettle();
     expect(set['com.example.newbank'], isTrue);
@@ -154,19 +154,34 @@ void main() {
     expect((await CaptureFilters.load(store)).phrases, contains('포인트;적립'));
   });
 
-  testWidgets('자산 탭: 꺼진 앱에서 결제 알림을 놓쳤으면 알려 줘요', (tester) async {
+  testWidgets('놓친 결제 알림: 자산 탭에는 안 띄우고, 알림 설정에서 앱마다 무시·모두 확인', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     const ch = MethodChannel('gagyebu/capture');
+    var missed = 3;
+    final calls = <String>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
+      final a = call.arguments as Map?;
       switch (call.method) {
         case 'isEnabled':
           return true;
         case 'drain':
           return '[]';
         case 'missed':
-          return 3;
+          return missed;
+        case 'apps':
+          return [
+            {'pkg': 'com.example.card', 'label': '가짜카드', 'kind': 'finance', 'enabled': true},
+            {'pkg': 'com.example.shop', 'label': '동네쇼핑', 'kind': 'other', 'enabled': false, 'missed': 2},
+            {'pkg': 'com.example.pay', 'label': '동네페이', 'kind': 'other', 'enabled': false, 'missed': 1},
+          ];
+        case 'ignoreMissed':
+          calls.add('ignore:${a!['pkg']}');
+          missed = 1;
+        case 'clearMissed':
+          calls.add('clear');
+          missed = 0;
       }
       return null;
     });
@@ -178,11 +193,24 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
-    // 자산 탭 위 한 줄 안내 → 누르면 설정의 자동 인식 상자에 자세히
-    expect(find.byKey(const Key('attention')), findsOneWidget);
-    expect(find.textContaining('3건을 놓쳤어요'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('attention')));
+    // 자산 탭: 놓친 알림 안내는 없어요
+    expect(find.byKey(const Key('attention')), findsNothing);
+    expect(find.textContaining('놓쳤어요'), findsNothing);
+    // 설정 → 알림 설정
+    await tester.tap(find.byKey(const Key('openSettings')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('missedHint')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('captureSettings')));
+    await tester.pumpAndSettle();
+    expect(find.text('결제처럼 보이는 알림 2건'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ignore-com.example.shop')));
+    await tester.pumpAndSettle();
+    expect(calls, ['ignore:com.example.shop']);
+    expect(find.text('결제처럼 보이는 알림 2건'), findsNothing);
+    expect(c.missed, 1);
+    await tester.tap(find.byKey(const Key('clearMissed')));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'clear');
+    expect(find.text('결제처럼 보이는 알림 1건'), findsNothing);
+    expect(c.missed, 0);
   });
 }

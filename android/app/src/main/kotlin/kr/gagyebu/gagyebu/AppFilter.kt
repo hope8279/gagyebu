@@ -62,14 +62,37 @@ object AppFilter {
         financePackage.any { pkg.contains(it) } || financeLabel.containsMatchIn(label(ctx, pkg))
 
     private const val MISSED = "missed"
+    private const val IGNORED = "missed_ignored"
 
-    /** 꺼진 앱이 결제처럼 보이는 알림을 보냈어요: 앱 이름과 횟수만 남겨요. */
+    private fun ignored(ctx: Context): JSONObject = try {
+        JSONObject(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(IGNORED, "{}") ?: "{}")
+    } catch (e: Exception) { JSONObject() }
+
+    /** 꺼진 앱이 결제처럼 보이는 알림을 보냈어요: 앱 이름과 횟수만 남겨요 (‘무시’한 앱은 세지 않아요). */
     @Synchronized
     fun recordMissed(ctx: Context, pkg: String) {
+        if (ignored(ctx).has(pkg)) return
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val m = try { JSONObject(p.getString(MISSED, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
         m.put(pkg, m.optInt(pkg) + 1)
         p.edit().putString(MISSED, m.toString()).apply()
+    }
+
+    /** 이 앱은 놓친 알림을 세지 않아요 (지금까지 센 것도 지워요). */
+    @Synchronized
+    fun ignoreMissed(ctx: Context, pkg: String) {
+        val ig = ignored(ctx).put(pkg, true)
+        val m = missed(ctx).apply { remove(pkg) }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(IGNORED, ig.toString())
+            .putString(MISSED, m.toString())
+            .apply()
+    }
+
+    /** 지금까지 센 놓친 알림을 모두 지워요 (모두 확인). */
+    @Synchronized
+    fun clearMissed(ctx: Context) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(MISSED, "{}").apply()
     }
 
     private fun missed(ctx: Context): JSONObject = try {

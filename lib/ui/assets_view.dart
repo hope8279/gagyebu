@@ -300,7 +300,6 @@ class AttentionBanner extends StatelessWidget {
     final s = context.watch<SyncService>();
     final msgs = [
       if (c.supported && !c.enabled) '결제 알림 자동 인식이 꺼져 있어요',
-      if (c.supported && c.enabled && c.missed > 0) '꺼져 있는 앱에서 온 결제 알림 ${c.missed}건을 놓쳤어요',
       if (s.household != null && s.status == SyncStatus.error) '가족 가계부와 맞추지 못했어요',
     ];
     if (msgs.isEmpty) return const SizedBox.shrink();
