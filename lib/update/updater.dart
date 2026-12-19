@@ -36,11 +36,14 @@ class UpdateInfo {
 
 /// 받는 중 상태.
 class UpdateProgress {
-  const UpdateProgress(this.state, {this.got = 0, this.total = 0, this.error = ''});
+  const UpdateProgress(this.state, {this.got = 0, this.total = 0, this.error = '', this.installError = ''});
   final String state; // idle | downloading | done | error
   final int got;
   final int total;
   final String error;
+
+  /// 설치 화면까지 갔는데 설치가 끝나지 않았어요 (삼성 자동 차단, 취소 등).
+  final String installError;
 }
 
 /// Android 쪽 (받기·확인·설치). 테스트에서는 가짜로 바꿔요.
@@ -53,6 +56,9 @@ abstract class UpdatePlatform {
 
   /// 설치 화면을 띄워요. 문제가 있으면 이유.
   Future<String?> install();
+
+  /// 설정 → 보안 및 개인정보 보호 (삼성 ‘자동 차단’ 끄는 곳).
+  Future<void> openSecuritySettings();
 }
 
 class ChannelUpdatePlatform implements UpdatePlatform {
@@ -74,19 +80,30 @@ class ChannelUpdatePlatform implements UpdatePlatform {
       got: (m['got'] as num?)?.toInt() ?? 0,
       total: (m['total'] as num?)?.toInt() ?? 0,
       error: (m['error'] as String?) ?? '',
+      installError: (m['installError'] as String?) ?? '',
     );
   }
 
   @override
   Future<String?> install() => _ch.invokeMethod<String>('install');
+  @override
+  Future<void> openSecuritySettings() => _ch.invokeMethod('securitySettings');
 }
 
 /// 앱 안 업데이트. Android 설치형 앱에서만 만들어요 (웹앱은 열 때마다 새 버전).
 class AppUpdater {
-  AppUpdater(this.platform, this.store, {int? currentBuild, DateTime Function()? clock})
-    : currentBuild = currentBuild ?? int.tryParse(appBuild) ?? 0,
-      clock = clock ?? DateTime.now;
+  AppUpdater(
+    this.platform,
+    this.store, {
+    int? currentBuild,
+    DateTime Function()? clock,
+    this.installWatch = const Duration(minutes: 3),
+  }) : currentBuild = currentBuild ?? int.tryParse(appBuild) ?? 0,
+       clock = clock ?? DateTime.now;
   final UpdatePlatform platform;
+
+  /// 설치 화면을 띄운 뒤 설치가 막혔는지 지켜보는 시간.
+  final Duration installWatch;
   final LedgerStore store;
   final int currentBuild;
   final DateTime Function() clock;
@@ -181,8 +198,55 @@ Future<void> runUpdate(BuildContext context, AppUpdater u, UpdateInfo info) asyn
     _say(context, done.error.isEmpty ? '받지 못했어요. 잠시 뒤 다시 해 주세요' : done.error);
     return;
   }
+  await _installAndWatch(context, u);
+}
+
+/// 설치 화면을 띄우고, 설치가 끝나지 않으면 (자동 차단 등) 안내해요.
+/// 설치가 되면 앱이 새로 시작돼서 여기로 돌아오지 않아요.
+Future<void> _installAndWatch(BuildContext context, AppUpdater u) async {
+  final p = u.platform;
   final err = await p.install();
-  if (err != null && context.mounted) _say(context, err);
+  if (!context.mounted) return;
+  if (err != null) {
+    _say(context, err);
+    return;
+  }
+  // 설치 화면이 닫힐 때까지 기다려요
+  final tries = u.installWatch.inMilliseconds ~/ 500;
+  for (var i = 0; i < tries; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!context.mounted) return;
+    final s = await p.progress();
+    if (s.installError.isEmpty) continue;
+    if (!context.mounted) return;
+    final again = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        key: const Key('installBlocked'),
+        title: const Text('설치가 끝나지 않았어요'),
+        content: const Text(
+          '삼성 폰이면 ‘자동 차단’이 설치를 막았을 수 있어요.\n'
+          '보안 설정 → 자동 차단을 잠시 끄고 돌아와서 [다시 설치]를 눌러 주세요. '
+          '받아 둔 파일로 바로 설치해요.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('닫기')),
+          TextButton(
+            key: const Key('openSecurity'),
+            onPressed: () => p.openSecuritySettings(),
+            child: const Text('보안 설정 열기'),
+          ),
+          FilledButton(
+            key: const Key('reinstall'),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('다시 설치'),
+          ),
+        ],
+      ),
+    );
+    if (again == true && context.mounted) await _installAndWatch(context, u);
+    return;
+  }
 }
 
 void _say(BuildContext context, String msg) =>

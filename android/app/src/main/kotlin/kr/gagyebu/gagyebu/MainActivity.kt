@@ -76,9 +76,13 @@ class MainActivity : FlutterActivity() {
                 "installSettings" -> { AppUpdate.openInstallSettings(this); result.success(null) }
                 "download" -> { AppUpdate.startDownload(this, call.argument<String>("sha256") ?: ""); result.success(null) }
                 "progress" -> result.success(
-                    mapOf("state" to AppUpdate.state, "got" to AppUpdate.got, "total" to AppUpdate.total, "error" to AppUpdate.error),
+                    mapOf(
+                        "state" to AppUpdate.state, "got" to AppUpdate.got, "total" to AppUpdate.total,
+                        "error" to AppUpdate.error, "installError" to AppUpdate.installError,
+                    ),
                 )
                 "install" -> result.success(AppUpdate.install(this))
+                "securitySettings" -> { AppUpdate.openSecuritySettings(this); result.success(null) }
                 else -> result.notImplemented()
             }
         }

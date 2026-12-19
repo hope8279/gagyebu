@@ -15,6 +15,11 @@ class FakeUpdatePlatform implements UpdatePlatform {
   bool installed = false;
   String? installError;
   UpdateProgress finish = const UpdateProgress('done', got: 10, total: 10);
+  int installs = 0;
+  bool openedSecurity = false;
+
+  /// 설치 화면 뒤 결과: 비어 있지 않으면 설치가 막힌 것 (자동 차단 등).
+  String blocked = '';
 
   @override
   Future<String?> fetchInfo() async {
@@ -29,13 +34,20 @@ class FakeUpdatePlatform implements UpdatePlatform {
   @override
   Future<void> startDownload(String sha256) async => downloadedSha = sha256;
   @override
-  Future<UpdateProgress> progress() async =>
-      ++polls < 2 ? const UpdateProgress('downloading', got: 5, total: 10) : finish;
+  Future<UpdateProgress> progress() async {
+    if (installs > 0) return UpdateProgress('done', got: 10, total: 10, installError: blocked);
+    return ++polls < 2 ? const UpdateProgress('downloading', got: 5, total: 10) : finish;
+  }
+
   @override
   Future<String?> install() async {
     installed = true;
+    installs++;
     return installError;
   }
+
+  @override
+  Future<void> openSecuritySettings() async => openedSecurity = true;
 }
 
 void main() {
@@ -73,13 +85,20 @@ void main() {
     expect(await u.check(daily: true), isNotNull);
   });
 
-  Future<FakeUpdatePlatform> pumpWithUpdater(WidgetTester tester, {bool allowed = true}) async {
+  Future<FakeUpdatePlatform> pumpWithUpdater(
+    WidgetTester tester, {
+    bool allowed = true,
+    Duration watch = Duration.zero,
+    String blocked = '',
+  }) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    final p = FakeUpdatePlatform()..allowed = allowed;
+    final p = FakeUpdatePlatform()
+      ..allowed = allowed
+      ..blocked = blocked;
     final store = MemoryStore();
-    appUpdater = AppUpdater(p, store, currentBuild: 150, clock: () => today);
+    appUpdater = AppUpdater(p, store, currentBuild: 150, clock: () => today, installWatch: watch);
     final l = Ledger(store, clock: () => today);
     await l.load();
     await tester.pumpWidget(GagyebuApp(ledger: l));
@@ -155,5 +174,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('version')), findsOneWidget);
     expect(find.byKey(const Key('checkUpdate')), findsNothing);
+  });
+
+  testWidgets('자동 차단으로 설치가 막히면 보안 설정 열기와 다시 설치를 보여 줘요', (tester) async {
+    final p = await pumpWithUpdater(tester, watch: const Duration(seconds: 2), blocked: 'blocked');
+    await tester.tap(find.byKey(const Key('doUpdate')));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('installBlocked')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('openSecurity')));
+    await tester.pump();
+    expect(p.openedSecurity, isTrue);
+    expect(find.byKey(const Key('installBlocked')), findsOneWidget); // 설정을 열어도 안내는 그대로
+    // 자동 차단을 끄고 돌아와서 다시 설치 → 이번엔 설치됨 (앱이 다시 시작돼요)
+    p.blocked = '';
+    await tester.tap(find.byKey(const Key('reinstall')));
+    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+    await tester.pumpAndSettle();
+    expect(p.installs, 2);
+    expect(find.byKey(const Key('installBlocked')), findsNothing);
   });
 }

@@ -32,6 +32,9 @@ object AppUpdate {
     @Volatile var total = 0L
     @Volatile var error = ""
 
+    /** 설치 화면까지 갔는데 설치가 끝나지 않았어요 (자동 차단, 취소 등). 다음 설치를 시작하면 지워요. */
+    @Volatile var installError = ""
+
     private fun open(url: String): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
@@ -52,8 +55,14 @@ object AppUpdate {
     /** 뒤에서 받기 시작해요. 진행은 [state], [got], [total] 로 봐요. */
     fun startDownload(ctx: Context, sha256: String) {
         if (state == "downloading") return
-        state = "downloading"; got = 0; total = 0; error = ""
         val app = ctx.applicationContext
+        // 이미 받아 둔 파일이 같은 버전이면 다시 받지 않아요 (자동 차단을 끄고 다시 설치할 때)
+        val have = apkFile(app)
+        if (sha256.isNotEmpty() && have.exists() && sha(have).equals(sha256, ignoreCase = true)) {
+            got = have.length(); total = have.length(); error = ""; state = "done"
+            return
+        }
+        state = "downloading"; got = 0; total = 0; error = ""
         Thread {
             val f = apkFile(app)
             try {
@@ -85,6 +94,28 @@ object AppUpdate {
         }.start()
     }
 
+    private fun sha(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** 설정 → 보안 및 개인정보 보호 (삼성 ‘자동 차단’ 이 있는 곳). 자동 차단 화면을 바로 여는 방법은 공개돼 있지 않아요. */
+    fun openSecuritySettings(ctx: Context) {
+        try {
+            ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            ctx.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     fun canInstall(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
 
@@ -112,6 +143,7 @@ object AppUpdate {
     fun install(ctx: Context): String? {
         val f = apkFile(ctx)
         if (state != "done" || !f.exists()) return "받은 파일이 없어요"
+        installError = ""
         val pm = ctx.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val archive = pm.getPackageArchiveInfo(f.path, flags)
@@ -191,9 +223,9 @@ class AppUpdateReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_SUCCESS -> {}
             else -> {
+                // 받은 파일은 그대로 두고 (state 는 done) 이유만 남겨요: 자동 차단을 끄고 바로 다시 설치할 수 있게
                 ctx.getSharedPreferences("app_update", Context.MODE_PRIVATE).edit().putBoolean("started", false).apply()
-                AppUpdate.error = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "설치하지 못했어요"
-                AppUpdate.state = "error"
+                AppUpdate.installError = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "설치하지 못했어요"
             }
         }
     }
