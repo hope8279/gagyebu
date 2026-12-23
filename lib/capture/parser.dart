@@ -13,6 +13,7 @@ class ParsedPayment {
     this.cardDigits,
     this.installment,
     this.cardName,
+    this.posted = false,
     required this.raw,
   });
 
@@ -33,12 +34,19 @@ class ParsedPayment {
   /// 카드 상품 이름 (예: 토스 알림의 ‘카드 이름 · 가게’ 앞쪽). 모르면 null.
   final String? cardName;
 
+  /// ‘매출접수’ 알림: 결제 순간이 아니라 카드사에 매출이 들어왔을 때 와요.
+  /// 이미 ‘승인’ 알림으로 기록한 결제일 수 있어서 며칠 안의 같은 결제를 먼저 찾아봐요.
+  final bool posted;
+
   /// 어느 카드인지 알려 주는 단서: 마스킹 번호(1*2*, 1234) 또는 카드 상품 이름.
   String get cardHint => cardDigits ?? cardName ?? '';
   final String raw;
 
   /// 같은 결제가 문자와 앱 알림으로 두 번 와도 하나로 보기 위한 열쇠.
-  String get dedupeKey => '${kind.name}|$amount|${time.year}-${time.month}-${time.day} ${time.hour}:${time.minute}';
+  /// 매출접수는 여러 건이 한꺼번에 올 수 있어서 가게 이름과 카드까지 봐요.
+  String get dedupeKey =>
+      '${kind.name}|$amount|${time.year}-${time.month}-${time.day} ${time.hour}:${time.minute}'
+      '${posted ? '|posted|$merchant|$source|$cardHint' : ''}';
 
   @override
   String toString() => '$kind $amount "$merchant" $time $source';
@@ -71,6 +79,8 @@ const _sources = [
 final _amountRe = RegExp(r'(\d{1,3}(?:,\d{3})+|\d+)\s*원');
 final _timeRe = RegExp(r'(\d{1,2})[/.\-월]\s?(\d{1,2})일?\s*(\d{1,2}):(\d{2})');
 final _digitsRe = RegExp(r'\((\d{4})\)|(\d)\*(\d)\*|\*(\d{3,4})\b|(\d{4})\s*(?=승인|결제|사용)');
+final _postedRe = RegExp(r'매출\s*(취소\s*)?접수');
+final _postedDateRe = RegExp(r'\(?\s*(\d{1,2})월\s*(\d{1,2})일\s*기준\s*\)?');
 final _installRe = RegExp(r'(\d{1,2})\s*개월');
 
 /// 금액 바로 앞에 이런 말이 있으면 결제 금액이 아니에요 (누적, 잔액 등).
@@ -96,12 +106,13 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
   if (t.isEmpty || t.contains('(광고)')) return null;
 
   // 종류
+  final posted = _postedRe.hasMatch(t);
   final PayKind kind;
   if (RegExp(r'취소').hasMatch(t)) {
     kind = PayKind.cancel;
   } else if (RegExp(r'입금|받았|들어왔').hasMatch(t) && !t.contains('입금예정')) {
     kind = PayKind.income;
-  } else if (RegExp(r'승인|결제|사용|출금|이체|지급').hasMatch(t)) {
+  } else if (posted || RegExp(r'승인|결제|사용|출금|이체|지급').hasMatch(t)) {
     kind = PayKind.expense;
   } else {
     return null;
@@ -138,6 +149,16 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
       var y = now.year;
       if (DateTime(y, mo, d).isAfter(now.add(const Duration(days: 1)))) y--;
       time = DateTime(y, mo, d, h, mi);
+    }
+  }
+  // 매출접수: ‘(12월07일기준)’ 은 날짜만 있어서 시각은 알림이 온 때로
+  final pd = posted && tm == null ? _postedDateRe.firstMatch(t) : null;
+  if (pd != null) {
+    final mo = int.parse(pd.group(1)!), d = int.parse(pd.group(2)!);
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      var y = now.year;
+      if (DateTime(y, mo, d).isAfter(now.add(const Duration(days: 1)))) y--;
+      time = DateTime(y, mo, d, now.hour, now.minute);
     }
   }
 
@@ -180,6 +201,11 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     }
   }
 
+  // 매출접수: 기준 날짜 줄은 가게가 아니고, 가게 뒤 ‘-123456’ 은 고객번호예요
+  if (posted) {
+    merchant ??= _merchant(t.replaceAll(_postedDateRe, ' '), tm).replaceAll(RegExp(r'\s*-\s*\d+$'), '').trim();
+  }
+
   return ParsedPayment(
     kind: kind,
     amount: amount,
@@ -189,6 +215,7 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     cardDigits: digits,
     installment: installment,
     cardName: cardName,
+    posted: posted,
     raw: text,
   );
 }
@@ -446,7 +473,7 @@ String guessCategory(String merchant, PayKind kind, {String? history}) {
   ])) {
     return '문화·여가';
   }
-  if (any(['SKT', 'SK텔레콤', 'KT', 'LG유플러스', 'U+', '관리비', '전기', '가스', '수도', '통신'])) return '주거·통신';
+  if (any(['SKT', 'SK텔레콤', 'KT', 'LG유플러스', 'U+', '관리비', '전기', '가스', '수도', '통신', '브로드밴드'])) return '주거·통신';
   if (any(['다이소', '올리브영', '생활', '세탁', '철물', '우체국', '택배'])) return '생활용품';
   if (any(['쿠팡', '네이버페이', '11번가', 'G마켓', '옥션', 'SSG', '무신사', '지그재그', '에이블리', '백화점', '아울렛', '유니클로', 'ZARA'])) {
     return '쇼핑';

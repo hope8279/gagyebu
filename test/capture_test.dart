@@ -316,4 +316,56 @@ void main() {
       expect(l.txns.single.accountId, isNot(cash.id));
     });
   });
+
+  group('매출접수 알림', () {
+    String posted(String amount, String shop, {String word = '매출접수', String day = '12월06일'}) =>
+        '● 우리카드 이용안내\n우리카드(1234)$word\n홍*동님\n$amount원\n($day기준)\n$shop';
+
+    test('금액·가게·날짜·카드를 읽어요 (고객번호와 (주)는 빼고, 시각은 알림이 온 때)', () async {
+      final (l, c) = await setup();
+      final r = await c.handleText(posted('25,000', '동네브로드밴드(주)-123456'), now: now);
+      expect(r.outcome, CaptureOutcome.added);
+      final t = l.txns.single;
+      expect((t.amount, t.memo, t.category), (25000, '동네브로드밴드', '주거·통신'));
+      expect((t.date, t.time), (DateTime(2026, 12, 6), '20:00'));
+      expect((l.accountName(t.accountId), t.card), ('우리카드', '1234'));
+    });
+
+    test('며칠 전 승인으로 기록한 결제면 다시 기록하지 않아요', () async {
+      final (l, c) = await setup();
+      await c.handleText('우리카드(1234)승인\n홍*동님\n25,000원 일시불\n12/04 12:34\n동네서점', now: DateTime(2026, 12, 4, 12, 34));
+      expect(l.txns.length, 1);
+      final r = await c.handleText(posted('25,000', '동네서점(주)-123456'), now: now);
+      expect(r.outcome, CaptureOutcome.duplicate);
+      expect(l.txns.length, 1);
+    });
+
+    test('금액·가게·카드가 다르거나 7일이 넘으면 새로 기록해요', () async {
+      final (l, c) = await setup();
+      await c.handleText(posted('25,000', '동네서점'), now: now);
+      await c.handleText(posted('26,000', '동네서점'), now: now);
+      await c.handleText(posted('25,000', '동네약국'), now: now);
+      await c.handleText(posted('25,000', '동네서점').replaceAll('우리카드', '신한카드'), now: now);
+      expect(l.txns.length, 4);
+      // 매달 나가는 요금
+      final r = await c.handleText(posted('25,000', '동네서점', day: '01월06일'), now: DateTime(2027, 1, 7, 9));
+      expect(r.outcome, CaptureOutcome.added);
+      expect(l.txns.last.date, DateTime(2027, 1, 6));
+    });
+
+    test('매출접수취소: 원래 결제를 취소하고, 이미 취소됐으면 다른 달 결제는 건드리지 않아요', () async {
+      final (l, c) = await setup();
+      await c.handleText(posted('25,000', '동네서점', day: '11월06일'), now: DateTime(2026, 11, 6, 9));
+      await c.handleText(posted('25,000', '동네서점'), now: now);
+      final r = await c.handleText(posted('25,000', '동네서점', word: '매출접수취소'), now: now);
+      expect(r.outcome, CaptureOutcome.cancelled);
+      expect(r.txn!.date, DateTime(2026, 12, 6));
+      final again = await c.handleText(
+        posted('25,000', '동네서점', word: '매출접수취소'),
+        now: now.add(const Duration(hours: 3)),
+      );
+      expect(again.outcome, CaptureOutcome.duplicate);
+      expect(l.txns.where((t) => t.cancelled).length, 1);
+    });
+  });
 }

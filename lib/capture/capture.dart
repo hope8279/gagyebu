@@ -154,6 +154,27 @@ class Capturer {
     return m;
   }
 
+  /// ‘매출접수’ 알림의 결제가 이미 기록돼 있으면 그 내역.
+  /// - 결제: 7일 안에 같은 금액·같은 가게·같은 계좌 (승인 알림이나 직접 입력)
+  /// - 취소: 60일 안에 같은 금액·같은 가게로 이미 취소 처리된 것 (다른 달 결제까지 취소하지 않게)
+  Future<Txn?> _alreadyPosted(ParsedPayment p, String app) async {
+    final cancel = p.kind == PayKind.cancel;
+    final day = dateOnly(p.time);
+    String flat(String s) => s.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    final m = flat(p.merchant);
+    final found = [
+      for (final t in ledger.txns)
+        if (t.type == TxType.expense && (t.date.difference(day).inHours / 24).round().abs() <= (cancel ? 60 : 7))
+          if (cancel ? (t.cancelled && t.amount == p.amount) || t.refunded == p.amount : t.amount == p.amount)
+            // 한쪽에 가게 이름이 없으면 같은 가게로 봐요
+            if (m.isEmpty || t.memo.trim().isEmpty || flat(t.memo).contains(m) || m.contains(flat(t.memo))) t,
+    ];
+    if (found.isEmpty) return null;
+    if (cancel) return found.last;
+    final accountId = await accountFor(p, app: app);
+    return found.where((t) => t.accountId == accountId).lastOrNull;
+  }
+
   Future<CaptureResult> handleText(String text, {DateTime? now, String app = '', String title = ''}) async {
     if ((await filters()).blockedBy(text, title: title, app: app) != null) {
       return CaptureResult(CaptureOutcome.blocked);
@@ -176,6 +197,13 @@ class Capturer {
       if (same != null) {
         await _remember(p.dedupeKey);
         return CaptureResult(CaptureOutcome.duplicate, await _merge(same, p, app: app));
+      }
+    }
+    if (p.posted) {
+      final same = await _alreadyPosted(p, app);
+      if (same != null) {
+        await _remember(p.dedupeKey);
+        return CaptureResult(CaptureOutcome.duplicate, same);
       }
     }
     await _remember(p.dedupeKey);
