@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -355,6 +356,37 @@ class Ledger extends ChangeNotifier {
     _touch('txn', id);
     notifyListeners();
     return t;
+  }
+
+  /// 밀어서 삭제: 바로 지우지 않고 잠깐 기다려요. 화면이 바뀌거나 스크롤해도 여기서 이어서 세요.
+  static const deleteDelay = Duration(seconds: 3);
+  final Map<String, Timer> _deleting = {};
+
+  bool isDeleting(String id) => _deleting.containsKey(id);
+
+  void scheduleDelete(String id) {
+    if (_deleting.containsKey(id)) return;
+    _deleting[id] = Timer(deleteDelay, () {
+      _deleting.remove(id);
+      deleteTxn(id);
+    });
+    notifyListeners();
+  }
+
+  /// [취소]: 원래대로.
+  void cancelDelete(String id) {
+    final t = _deleting.remove(id);
+    if (t == null) return;
+    t.cancel();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    for (final t in _deleting.values) {
+      t.cancel();
+    }
+    super.dispose();
   }
 
   Future<void> restoreTxn(Txn t) async {

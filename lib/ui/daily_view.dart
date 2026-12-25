@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../state/ledger.dart';
 import 'format.dart';
 import 'home.dart';
+import 'swipe_delete.dart';
 
 class DailyView extends StatefulWidget {
   const DailyView({super.key});
@@ -64,7 +65,8 @@ class _DailyViewState extends State<DailyView> {
         ),
       for (var d = 0; d < days.length; d++) ...[
         () => _DayHeader(day: days[d].key, items: days[d].value, first: d == 0),
-        for (var i = 0; i < days[d].value.length; i++) () => _Row(t: days[d].value[i], divider: i > 0),
+        for (var i = 0; i < days[d].value.length; i++)
+          () => _Row(key: ValueKey(days[d].value[i].id), t: days[d].value[i], divider: i > 0),
       ],
       if (days.isNotEmpty) () => Container(height: 8, color: AppColors.soft(context)),
     ];
@@ -104,10 +106,23 @@ class _DayHeader extends StatelessWidget {
                 decoration: BoxDecoration(color: soft, borderRadius: BorderRadius.circular(6)),
                 child: Text('${weekdayOf(day)}요일', style: const TextStyle(fontSize: 13)),
               ),
-              const Spacer(),
-              if (inc > 0) Text('+${won(inc)}', style: TextStyle(color: AppColors.income(context), fontSize: 14)),
-              if (inc > 0 && exp > 0) const SizedBox(width: 12),
-              if (exp > 0) Text('−${won(exp)}', style: TextStyle(color: AppColors.expense(context), fontSize: 14)),
+              const SizedBox(width: 12),
+              // 금액이 크면 줄 밖으로 넘치지 않게 글자를 줄여요
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    children: [
+                      if (inc > 0)
+                        Text('+${won(inc)}', style: TextStyle(color: AppColors.income(context), fontSize: 14)),
+                      if (inc > 0 && exp > 0) const SizedBox(width: 12),
+                      if (exp > 0)
+                        Text('−${won(exp)}', style: TextStyle(color: AppColors.expense(context), fontSize: 14)),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -119,7 +134,7 @@ class _DayHeader extends StatelessWidget {
 
 /// 내역 한 줄 (밀어서 삭제).
 class _Row extends StatelessWidget {
-  const _Row({required this.t, required this.divider});
+  const _Row({super.key, required this.t, required this.divider});
   final Txn t;
   final bool divider;
 
@@ -128,18 +143,7 @@ class _Row extends StatelessWidget {
     return Column(
       children: [
         if (divider) const Divider(indent: 16),
-        Dismissible(
-          key: ValueKey(t.id),
-          direction: DismissDirection.endToStart,
-          background: Container(
-            color: AppColors.expense(context),
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 24),
-            child: const Icon(Icons.delete_outline, color: Colors.white),
-          ),
-          onDismissed: (_) => deleteWithUndo(context, t),
-          child: TxnTile(t),
-        ),
+        SwipeToDelete(id: t.id, child: TxnTile(t)),
       ],
     );
   }

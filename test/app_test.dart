@@ -6,6 +6,7 @@ import 'package:gagyebu/models/models.dart';
 import 'package:gagyebu/state/ledger.dart';
 import 'package:gagyebu/sync/sync_service.dart';
 import 'package:gagyebu/ui/review_screen.dart';
+import 'package:gagyebu/ui/swipe_delete.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fakes.dart';
@@ -69,16 +70,70 @@ void main() {
     expect(find.text('월세'), findsOneWidget);
   });
 
-  testWidgets('밀어서 삭제하고 되돌리기', (tester) async {
-    final l = await pumpApp(tester);
-    final before = l.txns.length;
-    final first = find.byType(Dismissible).first;
-    await tester.drag(first, const Offset(-600, 0));
+  testWidgets('하루 수입·지출이 모두 커도 날짜 줄이 넘치지 않아요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    final acc = l.accounts.first.id;
+    await l.saveTxn(Txn(id: 'big1', type: TxType.income, date: now, amount: 123456789, accountId: acc));
+    await l.saveTxn(Txn(id: 'big2', type: TxType.expense, date: now, amount: 98765432, accountId: acc));
     await tester.pumpAndSettle();
-    expect(l.txns.length, before - 1);
-    await tester.tap(find.text('되돌리기'));
-    await tester.pumpAndSettle();
-    expect(l.txns.length, before);
+    expect(tester.takeException(), isNull);
+    expect(find.text('+123,456,789'), findsOneWidget);
+  });
+
+  group('밀어서 삭제', () {
+    Future<(Ledger, Finder, String)> start(WidgetTester tester) async {
+      final l = await pumpApp(tester);
+      final row = find.byType(SwipeToDelete).first;
+      return (l, row, tester.widget<SwipeToDelete>(row).id);
+    }
+
+    testWidgets('70% 이상 밀면 빨갛게 바뀌고 3초 뒤 지워져요', (tester) async {
+      final (l, row, id) = await start(tester);
+      final height = tester.getSize(row).height;
+      await tester.drag(row, const Offset(-340, 0));
+      await tester.pump();
+      expect(find.byKey(Key('deleting-$id')), findsOneWidget);
+      expect(tester.getSize(row).height, height); // 줄 높이는 그대로
+      await tester.pump(const Duration(milliseconds: 2900));
+      expect(l.txnById(id), isNotNull);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(l.txnById(id), isNull);
+    });
+
+    testWidgets('취소를 누르면 원래대로 돌아오고 지워지지 않아요', (tester) async {
+      final (l, row, id) = await start(tester);
+      await tester.drag(row, const Offset(-340, 0));
+      await tester.pump();
+      await tester.tap(find.byKey(Key('undelete-$id')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key('deleting-$id')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      expect(l.txnById(id), isNotNull);
+    });
+
+    testWidgets('70% 보다 덜 밀거나, 짧게 빠르게 튕기거나, 비스듬히 스크롤하면 그대로', (tester) async {
+      final (l, row, id) = await start(tester);
+      await tester.drag(row, const Offset(-250, 0));
+      await tester.pumpAndSettle();
+      await tester.fling(row, const Offset(-120, 0), 4000);
+      await tester.pumpAndSettle();
+      await tester.fling(row, const Offset(-150, -60), 4000);
+      await tester.pumpAndSettle();
+      expect(find.text('3초 뒤 삭제돼요'), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      expect(l.txnById(id), isNotNull);
+    });
+
+    testWidgets('기다리는 동안 다른 탭으로 가도 3초 뒤 지워져요', (tester) async {
+      final (l, row, id) = await start(tester);
+      await tester.drag(row, const Offset(-340, 0));
+      await tester.pump();
+      await tester.tap(find.text('통계'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      expect(l.txnById(id), isNull);
+    });
   });
 
   testWidgets('가족 가계부를 만들면 초대 코드가 보여요', (tester) async {
