@@ -34,8 +34,8 @@ class ParsedPayment {
   /// 카드 상품 이름 (예: 토스 알림의 ‘카드 이름 · 가게’ 앞쪽). 모르면 null.
   final String? cardName;
 
-  /// ‘매출접수’ 알림: 결제 순간이 아니라 카드사에 매출이 들어왔을 때 와요.
-  /// 이미 ‘승인’ 알림으로 기록한 결제일 수 있어서 며칠 안의 같은 결제를 먼저 찾아봐요.
+  /// 결제 순간이 아니라 나중에 오는 알림: ‘매출접수’, 그리고 시각 없이 ‘12월07일 기준’ 만 있는 취소.
+  /// 이미 다른 알림으로 처리한 것일 수 있어서 같은 결제·취소를 먼저 찾아봐요.
   final bool posted;
 
   /// 어느 카드인지 알려 주는 단서: 마스킹 번호(1*2*, 1234) 또는 카드 상품 이름.
@@ -81,6 +81,12 @@ final _timeRe = RegExp(r'(\d{1,2})[/.\-월]\s?(\d{1,2})일?\s*(\d{1,2}):(\d{2})'
 final _digitsRe = RegExp(r'\((\d{4})\)|(\d)\*(\d)\*|\*(\d{3,4})\b|(\d{4})\s*(?=승인|결제|사용)');
 final _postedRe = RegExp(r'매출\s*(취소\s*)?접수');
 final _postedDateRe = RegExp(r'\(?\s*(\d{1,2})월\s*(\d{1,2})일\s*기준\s*\)?');
+
+/// 한 줄이 통째로 ‘12월07일 기준’.
+final _dateLineRe = RegExp(r'^\s*\(?\s*\d{1,2}월\s*\d{1,2}일\s*기준\s*\)?\s*$', multiLine: true);
+
+/// ‘[ 취소완료 ]’, ‘[승인완료]’ 처럼 알림 종류만 적힌 대괄호 안 글.
+final _statusRe = RegExp(r'^\s*(전체|부분)?\s*((승인|취소|결제|사용|이용|매출|접수|완료|안내|거절)\s*)+$');
 final _installRe = RegExp(r'(\d{1,2})\s*개월');
 
 /// 금액 바로 앞에 이런 말이 있으면 결제 금액이 아니에요 (누적, 잔액 등).
@@ -106,7 +112,7 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
   if (t.isEmpty || t.contains('(광고)')) return null;
 
   // 종류
-  final posted = _postedRe.hasMatch(t);
+  final posted = _postedRe.hasMatch(t) || (t.contains('취소') && _dateLineRe.hasMatch(t) && !_timeRe.hasMatch(t));
   final PayKind kind;
   if (RegExp(r'취소').hasMatch(t)) {
     kind = PayKind.cancel;
@@ -201,15 +207,16 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     }
   }
 
-  // 매출접수: 기준 날짜 줄은 가게가 아니고, 가게 뒤 ‘-123456’ 은 고객번호예요
+  // ‘12월07일 기준’ 줄은 가게가 아니에요. 매출접수의 가게 뒤 ‘-123456’ 은 고객번호예요
   if (posted) {
     merchant ??= _merchant(t.replaceAll(_postedDateRe, ' '), tm).replaceAll(RegExp(r'\s*-\s*\d+$'), '').trim();
   }
+  merchant ??= _merchant(t.replaceAll(_dateLineRe, ' '), tm);
 
   return ParsedPayment(
     kind: kind,
     amount: amount,
-    merchant: merchant ?? _merchant(t, tm),
+    merchant: _once(merchant),
     time: time,
     source: source,
     cardDigits: digits,
@@ -218,6 +225,12 @@ ParsedPayment? parsePayment(String text, {required DateTime now, String app = ''
     posted: posted,
     raw: text,
   );
+}
+
+/// ‘동네몰-동네몰’ 처럼 같은 이름이 두 번이면 하나만.
+String _once(String m) {
+  final p = RegExp(r'^(.+?)\s*-\s*(.+)$').firstMatch(m);
+  return p != null && p.group(1)!.trim() == p.group(2)!.trim() ? p.group(1)!.trim() : m;
 }
 
 bool _isToss(String app) {
@@ -259,7 +272,7 @@ String _merchant(String t, RegExpMatch? tm) {
   if (pick == null || _clean(pick).isEmpty) {
     for (final m in RegExp(r'\[([^\]\n]{2,30})\]').allMatches(t)) {
       final inside = m.group(1)!;
-      if (RegExp(r'[Ww]eb발신|광고|알림').hasMatch(inside) || _isCardInfo(inside)) continue;
+      if (RegExp(r'[Ww]eb발신|광고|알림').hasMatch(inside) || _statusRe.hasMatch(inside) || _isCardInfo(inside)) continue;
       final c = _clean(inside.replaceAll(RegExp(r'\s*(자동이체|자동납부|자동)$'), ''));
       if (c.isNotEmpty) {
         pick = c;

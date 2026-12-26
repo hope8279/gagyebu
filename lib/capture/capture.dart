@@ -199,6 +199,12 @@ class Capturer {
         return CaptureResult(CaptureOutcome.duplicate, await _merge(same, p, app: app));
       }
     }
+    if (p.kind == PayKind.cancel) {
+      // 똑같은 취소 알림이 또 왔어요 → 다른 결제까지 취소하지 않게
+      final raw = cleanRaw(p.raw);
+      final done = ledger.txns.where((t) => (t.cancelled || t.refunded > 0) && t.raw.contains(raw)).firstOrNull;
+      if (raw.isNotEmpty && done != null) return CaptureResult(CaptureOutcome.duplicate, done);
+    }
     if (p.posted) {
       final same = await _alreadyPosted(p, app);
       if (same != null) {

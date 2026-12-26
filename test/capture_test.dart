@@ -368,4 +368,51 @@ void main() {
       expect(l.txns.where((t) => t.cancelled).length, 1);
     });
   });
+
+  group('취소완료 알림 (시각 없이 날짜만)', () {
+    String done(String amount, {String shop = '동네몰(주)-동네몰(주)'}) =>
+        '● 우리카드 이용안내\n[ 취소완료 ]\n우리카드(1234)\n홍*동님\n$amount원\n12월07일 기준\n$shop';
+    Future<void> buy(Ledger l, String id, int amount, DateTime d, {String memo = '동네몰'}) => l.saveTxn(
+      Txn(id: id, type: TxType.expense, date: d, amount: amount, accountId: l.accounts.first.id, memo: memo),
+    );
+
+    test('일부 취소: 그만큼만 빼고, 같은 알림이 또 와도 한 번만', () async {
+      final (l, c) = await setup();
+      await buy(l, 'a', 20000, DateTime(2026, 12, 5));
+      final r = await c.handleText(done('8,900'), now: now);
+      expect(r.outcome, CaptureOutcome.cancelled);
+      expect((l.txnById('a')!.refunded, l.txnById('a')!.net, l.txnById('a')!.cancelled), (8900, 11100, false));
+      final again = await c.handleText(done('8,900'), now: now.add(const Duration(hours: 1)));
+      expect(again.outcome, CaptureOutcome.duplicate);
+      expect(l.txnById('a')!.refunded, 8900);
+    });
+
+    test('금액이 다른 일부 취소가 이어지면 둘 다 빼고, 앞 알림이 또 와도 그대로', () async {
+      final (l, c) = await setup();
+      await buy(l, 'a', 20000, DateTime(2026, 12, 5));
+      await c.handleText(done('8,900'), now: now);
+      await c.handleText(done('3,000'), now: now.add(const Duration(minutes: 5)));
+      await c.handleText(done('8,900'), now: now.add(const Duration(minutes: 9)));
+      expect(l.txnById('a')!.refunded, 11900);
+    });
+
+    test('전체 취소: 같은 금액 하나만 취소하고 다른 결제는 그대로', () async {
+      final (l, c) = await setup();
+      await buy(l, 'old', 8900, DateTime(2026, 11, 20));
+      await buy(l, 'new', 8900, DateTime(2026, 12, 5));
+      await buy(l, 'other', 8900, DateTime(2026, 12, 6), memo: '동네약국');
+      await c.handleText(done('8,900'), now: now);
+      await c.handleText(done('8,900'), now: now.add(const Duration(hours: 1)));
+      expect([for (final t in l.txns.where((t) => t.cancelled)) t.id], ['new']);
+    });
+
+    test('같은 가게의 더 큰 결제가 여럿이면 어느 것인지 몰라서 건드리지 않아요', () async {
+      final (l, c) = await setup();
+      await buy(l, 'a', 20000, DateTime(2026, 12, 5));
+      await buy(l, 'b', 30000, DateTime(2026, 12, 6));
+      final r = await c.handleText(done('8,900'), now: now);
+      expect(r.outcome, CaptureOutcome.ignored);
+      expect(l.txns.every((t) => t.refunded == 0 && !t.cancelled), isTrue);
+    });
+  });
 }

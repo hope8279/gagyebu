@@ -249,4 +249,15 @@ void main() {
     final p = parsePayment('NH농협카드\nNH카드1*2*승인\n홍*동\n5,000원 일시불\n12/07 22:58\n(주)동네상사', now: now)!;
     expect(p.cardHint, '1*2*');
   });
+
+  test('알림 종류 대괄호·기준 날짜는 가게가 아니고, 같은 이름이 두 번이면 하나만', () {
+    ParsedPayment read(String status, String shop) => parsePayment(
+      '우리카드 이용안내\n[ $status ]\n우리카드(1234)\n홍*동님\n8,900원\n12월07일 기준\n$shop',
+      now: DateTime(2026, 12, 7, 20),
+    )!;
+    expect(read('취소완료', '동네몰(주)-동네몰(주)').merchant, '동네몰');
+    expect(read('승인완료', '동네몰(주)-동네몰(주)').merchant, '동네몰');
+    expect(read('승인완료', '동네몰(주)-동네몰(주)').kind, PayKind.expense);
+    expect(read('부분취소완료', '동네몰-강남점').merchant, '동네몰-강남점');
+  });
 }
