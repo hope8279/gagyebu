@@ -55,7 +55,8 @@ void main() {
     expect(l.toReview, isEmpty);
     // 같은 취소 문자가 또 와도(다른 경로) 이미 취소된 결제는 다시 건드리지 않아요
     final r2 = await c.handleText('신한카드(1234)승인취소 홍*동 12,500원 12/07 13:01 스타벅스', now: now);
-    expect(r2.outcome, CaptureOutcome.ignored);
+    expect(r2.outcome, CaptureOutcome.duplicate);
+    expect(l.openCancels, isEmpty);
   });
 
   test('입금 알림 → 수입, 은행 계좌', () async {
@@ -226,14 +227,14 @@ void main() {
       await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네상회', now: now);
       await c.handleText('신한카드(1234)승인 홍*동 25,000원(일시불)12/03 12:00 동네상회', now: now);
       final r = await c.handleText('신한카드(1234)승인취소 홍*동 10,000원 12/07 13:00 동네상회', now: now);
-      expect(r.outcome, CaptureOutcome.ignored);
+      expect(r.outcome, CaptureOutcome.asked);
       expect(l.monthExpense, 55000);
     });
     test('가게 이름이 없는 부분 취소는 건드리지 않아요', () async {
       final (l, c) = await setup();
       await c.handleText('신한카드(1234)승인 홍*동 30,000원(일시불)12/01 12:00 동네상회', now: now);
       final r = await c.handleText('[신한카드] 승인취소 10,000원', now: now);
-      expect(r.outcome, CaptureOutcome.ignored);
+      expect(r.outcome, CaptureOutcome.asked);
       expect(l.monthExpense, 30000);
     });
   });
@@ -411,8 +412,101 @@ void main() {
       await buy(l, 'a', 20000, DateTime(2026, 12, 5));
       await buy(l, 'b', 30000, DateTime(2026, 12, 6));
       final r = await c.handleText(done('8,900'), now: now);
-      expect(r.outcome, CaptureOutcome.ignored);
+      expect(r.outcome, CaptureOutcome.asked);
       expect(l.txns.every((t) => t.refunded == 0 && !t.cancelled), isTrue);
+    });
+  });
+
+  group('원래 결제를 모르는 취소는 물어봐요', () {
+    String done(String amount) => '● 우리카드 이용안내\n[ 취소완료 ]\n우리카드(1234)\n홍*동님\n$amount원\n12월07일 기준\n동네몰(주)-동네몰(주)';
+
+    /// 우리카드 결제 [woori] 건, 신한카드 결제 1건 (모두 동네몰)
+    Future<(Ledger, Capturer)> shops({required int woori}) async {
+      final (l, c) = await setup();
+      final w = l.newAccount('우리카드', AccountGroup.card, 0);
+      final h = l.newAccount('신한카드', AccountGroup.card, 0);
+      await l.saveAccount(w);
+      await l.saveAccount(h);
+      Future<void> buy(String id, int amount, int day, Account a) => l.saveTxn(
+        Txn(id: id, type: TxType.expense, date: DateTime(2026, 12, day), amount: amount, accountId: a.id, memo: '동네몰'),
+      );
+      for (var i = 1; i <= woori; i++) {
+        await buy('w$i', 10000 + i * 10000, i, w);
+      }
+      await buy('h', 50000, 6, h);
+      return (l, c);
+    }
+
+    test('같은 카드 결제가 하나면 다른 카드 결제가 있어도 자동으로', () async {
+      final (l, c) = await shops(woori: 1);
+      expect((await c.handleText(done('8,900'), now: now)).outcome, CaptureOutcome.cancelled);
+      expect(l.txnById('w1')!.refunded, 8900);
+      expect(l.txnById('h')!.refunded, 0);
+      expect(l.openCancels, isEmpty);
+    });
+
+    test('여럿이면 물어보고, 고른 결제에서만 빼요. 같은 알림이 또 와도 다시 안 물어요', () async {
+      final (l, c) = await shops(woori: 2);
+      expect((await c.handleText(done('8,900'), now: now)).outcome, CaptureOutcome.asked);
+      final before = l.monthExpense;
+      final ask = l.openCancels.single;
+      expect((ask.merchant, ask.amount), ('동네몰', 8900));
+      expect(
+        (await c.handleText(done('8,900'), now: now.add(const Duration(hours: 1)))).outcome,
+        CaptureOutcome.duplicate,
+      );
+      expect(l.openCancels.length, 1);
+      final list = cancelCandidates(
+        l,
+        amount: ask.amount,
+        merchant: ask.merchant,
+        accountId: ask.accountId,
+        day: ask.day,
+      );
+      expect([for (final t in list) t.id], ['w2', 'w1', 'h']); // 같은 카드 먼저, 최근 순
+      await resolveCancel(l, ask, l.txnById('w1'));
+      expect(l.txnById('w1')!.net, 20000 - 8900);
+      expect(l.txnById('w1')!.raw, contains('취소완료'));
+      expect(l.monthExpense, before - 8900);
+      expect(l.openCancels, isEmpty);
+      expect(
+        (await c.handleText(done('8,900'), now: now.add(const Duration(hours: 2)))).outcome,
+        CaptureOutcome.duplicate,
+      );
+      expect(l.monthExpense, before - 8900);
+    });
+
+    test('무시하면 아무것도 안 바뀌고 다시 안 물어요. 앱을 다시 켜도 기억해요', () async {
+      final (l, c) = await shops(woori: 2);
+      await c.handleText(done('8,900'), now: now);
+      final again = Ledger(l.store, clock: () => now);
+      await again.load();
+      expect(again.openCancels.single.amount, 8900);
+      final before = again.monthExpense;
+      await resolveCancel(again, again.openCancels.single, null);
+      expect(again.monthExpense, before);
+      final r = await Capturer(again).handleText(done('8,900'), now: now.add(const Duration(hours: 1)));
+      expect(r.outcome, CaptureOutcome.duplicate);
+      expect(again.openCancels, isEmpty);
+    });
+
+    test('맞는 결제가 하나도 없어도 알려 줘요', () async {
+      final (l, c) = await setup();
+      expect((await c.handleText(done('8,900'), now: now)).outcome, CaptureOutcome.asked);
+      expect(l.openCancels.length, 1);
+    });
+
+    test('다른 앱이 같은 취소를 또 알려 줘도 한 번만', () async {
+      final (l, c) = await shops(woori: 1);
+      await c.handleText(done('8,900'), now: now, app: '우리카드 com.example.card');
+      final r = await c.handleText(
+        '동네몰 결제취소 8,900원',
+        now: now.add(const Duration(minutes: 2)),
+        app: '동네페이 com.example.pay',
+      );
+      expect(r.outcome, CaptureOutcome.duplicate);
+      expect(l.txnById('w1')!.refunded, 8900);
+      expect(l.openCancels, isEmpty);
     });
   });
 }

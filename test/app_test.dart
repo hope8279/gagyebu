@@ -490,4 +490,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('실적 120,000 / 300,000원 · 180,000원 남음'), findsOneWidget);
   });
+
+  testWidgets('어느 결제의 취소인지 모르면 위쪽에서 고를 수 있어요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    expect(find.byKey(const Key('cancelAsk')), findsNothing);
+    final acc = l.accounts.first.id;
+    for (final (id, amount) in [('a', 20000), ('b', 30000)]) {
+      await l.saveTxn(Txn(id: id, type: TxType.expense, date: now, amount: amount, accountId: acc, memo: '동네몰'));
+    }
+    PendingCancel ask(String id) =>
+        PendingCancel(id: id, amount: 8900, merchant: '동네몰', day: DateTime(2026, 12, 6), raw: '취소 $id');
+    await l.addCancel(ask('1'));
+    await l.addCancel(ask('2'));
+    await tester.pumpAndSettle();
+    expect(find.text('동네몰 8,900원 취소 · 어느 결제인가요? (외 1건)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cancelAsk')));
+    await tester.pumpAndSettle();
+    expect(find.text('취소 뒤 11,100원'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cancel-a')));
+    await tester.pumpAndSettle();
+    expect((l.txnById('a')!.net, l.txnById('b')!.net), (11100, 30000));
+    // 남은 한 건은 무시
+    await tester.tap(find.byKey(const Key('cancelAsk')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cancelIgnore')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cancelAsk')), findsNothing);
+    expect((l.txnById('a')!.net, l.txnById('b')!.net), (11100, 30000));
+  });
 }

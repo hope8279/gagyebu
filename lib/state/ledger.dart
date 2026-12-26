@@ -73,6 +73,7 @@ class Ledger extends ChangeNotifier {
     catMemory = await _loadCatMemory();
     await _loadCustomCats();
     hasSample = await store.getSetting('sample') == '1';
+    pendingCancels = await _loadCancels();
     month = DateTime(today.year, today.month);
     selectedDay = today;
     if (runRecurringNow) await runRecurring();
@@ -358,6 +359,41 @@ class Ledger extends ChangeNotifier {
     return t;
   }
 
+  // ---------- 원래 결제를 못 정한 취소 알림 ----------
+  static const _cancelsKey = 'cancel.pending';
+  List<PendingCancel> pendingCancels = [];
+  List<PendingCancel> get openCancels => [
+    for (final c in pendingCancels)
+      if (!c.done) c,
+  ];
+
+  Future<List<PendingCancel>> _loadCancels() async {
+    try {
+      final s = await store.getSetting(_cancelsKey);
+      if (s == null || s.isEmpty) return [];
+      return [for (final m in jsonDecode(s) as List) PendingCancel.fromMap((m as Map).cast())];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _saveCancels() async {
+    if (pendingCancels.length > 50) pendingCancels.removeRange(0, pendingCancels.length - 50);
+    await store.setSetting(_cancelsKey, jsonEncode([for (final c in pendingCancels) c.toMap()]));
+  }
+
+  Future<void> addCancel(PendingCancel c) async {
+    pendingCancels.add(c);
+    await _saveCancels();
+    notifyListeners();
+  }
+
+  Future<void> finishCancel(String id) async {
+    pendingCancels = [for (final c in pendingCancels) c.id == id ? c.finish() : c];
+    await _saveCancels();
+    notifyListeners();
+  }
+
   /// 밀어서 삭제: 바로 지우지 않고 잠깐 기다려요. 화면이 바뀌거나 스크롤해도 여기서 이어서 세요.
   static const deleteDelay = Duration(seconds: 3);
   final Map<String, Timer> _deleting = {};
@@ -599,6 +635,7 @@ class Ledger extends ChangeNotifier {
     budget = int.tryParse(await store.getSetting('budget') ?? '') ?? budget;
     catMemory = await _loadCatMemory();
     await _loadCustomCats();
+    pendingCancels = await _loadCancels();
     _sort();
     notifyListeners();
   }
@@ -750,6 +787,8 @@ class Ledger extends ChangeNotifier {
     accounts = (await store.loadAccounts())..sort((a, b) => a.sort.compareTo(b.sort));
     recurring = await store.loadRecurring();
     hasSample = sample;
+    pendingCancels = [];
+    await _saveCancels();
     _sort();
     goToday();
   }

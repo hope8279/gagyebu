@@ -8,6 +8,7 @@ import '../state/ledger.dart';
 import '../sync/sync_service.dart';
 import 'assets_view.dart';
 import 'calendar_view.dart';
+import 'cancel_ask.dart';
 import 'daily_view.dart';
 import 'entry_sheet.dart';
 import 'format.dart';
@@ -108,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           if (tab < 3) const MonthHeader() else const AssetsHeader(),
+          if (tab < 3) const CancelAskBanner(),
           if (tab < 3 && ledger.toReview.isNotEmpty) ReviewBanner(count: ledger.toReview.length),
           Expanded(child: body),
         ],

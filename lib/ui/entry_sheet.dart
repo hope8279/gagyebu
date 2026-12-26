@@ -196,11 +196,11 @@ class _EntryFormState extends State<EntryForm> {
       messenger.showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
-          content: Text(
-            r.outcome == CaptureOutcome.cancelled
-                ? '취소된 결제(${r.txn!.memo} ${won(p.amount)}원)를 ‘취소됨’으로 표시했어요.'
-                : '취소할 원래 결제를 찾지 못했어요.',
-          ),
+          content: Text(switch (r.outcome) {
+            CaptureOutcome.cancelled => '취소된 결제(${r.txn!.memo} ${won(p.amount)}원)를 ‘취소됨’으로 표시했어요.',
+            CaptureOutcome.asked => '어느 결제의 취소인지 정하지 못했어요. 화면 위쪽에서 골라 주세요.',
+            _ => '이미 처리한 취소예요.',
+          }),
         ),
       );
       return;

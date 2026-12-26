@@ -389,3 +389,52 @@ Color categoryColor(TxType t, String name) {
   }
   return transferColor;
 }
+
+/// 원래 결제를 앱이 정하지 못한 취소 알림 (사용자가 골라요). 이 폰에만 저장해요.
+class PendingCancel {
+  PendingCancel({
+    required this.id,
+    required this.amount,
+    required this.merchant,
+    required this.day,
+    required this.raw,
+    this.accountId,
+    this.done = false,
+  });
+  final String id;
+  final int amount;
+  final String merchant;
+
+  /// 취소 알림의 날짜.
+  final DateTime day;
+  final String raw;
+
+  /// 알림에서 알아낸 카드 계좌 (모르면 null).
+  final String? accountId;
+
+  /// 골랐거나 무시했어요 (같은 알림이 또 오면 다시 묻지 않으려고 남겨 둬요).
+  final bool done;
+
+  PendingCancel finish() =>
+      PendingCancel(id: id, amount: amount, merchant: merchant, day: day, raw: raw, accountId: accountId, done: true);
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'amount': amount,
+    'merchant': merchant,
+    'day': day.toIso8601String(),
+    'raw': raw,
+    'account': accountId,
+    'done': done,
+  };
+
+  factory PendingCancel.fromMap(Map<String, Object?> m) => PendingCancel(
+    id: m['id'] as String,
+    amount: (m['amount'] as num).toInt(),
+    merchant: (m['merchant'] as String?) ?? '',
+    day: DateTime.parse(m['day'] as String),
+    raw: (m['raw'] as String?) ?? '',
+    accountId: m['account'] as String?,
+    done: m['done'] == true,
+  );
+}

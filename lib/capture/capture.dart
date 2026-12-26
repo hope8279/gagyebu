@@ -5,7 +5,8 @@ import '../state/ledger.dart';
 import 'filters.dart';
 import 'parser.dart';
 
-enum CaptureOutcome { added, cancelled, duplicate, ignored, blocked }
+/// asked: 취소 알림인데 원래 결제를 정하지 못해서 사용자에게 물어봐요.
+enum CaptureOutcome { added, cancelled, asked, duplicate, ignored, blocked }
 
 class CaptureResult {
   CaptureResult(this.outcome, [this.txn]);
@@ -15,7 +16,7 @@ class CaptureResult {
 
 /// 읽은 결제를 가계부에 넣어요.
 /// - 같은 결제(문자 + 앱 알림)는 한 번만
-/// - 취소 문자면 원래 결제를 지워요
+/// - 취소 문자면 원래 결제를 ‘취소됨’으로 (어느 결제인지 모르면 물어봐요)
 /// - 처음 보는 카드사·은행이면 계좌를 만들어요
 /// - 전에 같은 가게에서 쓴 분류가 있으면 그걸 따라가요
 class Capturer {
@@ -65,6 +66,24 @@ class Capturer {
     list.removeWhere((e) => (e['at'] as int) < cut);
     if (list.length > 30) list.removeRange(0, list.length - 30);
     await ledger.store.setSetting('capture.recent', jsonEncode(list));
+  }
+
+  Future<void> _rememberCancel(ParsedPayment p, DateTime at, String app) async {
+    final list = await _recentList();
+    list.add({'id': '', 'kind': p.kind.name, 'amount': p.amount, 'at': at.millisecondsSinceEpoch, 'app': app});
+    await ledger.store.setSetting('capture.recent', jsonEncode(list));
+  }
+
+  /// 10분 안에 다른 앱이 같은 금액의 취소를 알려 줬는지 (카드사 앱 + 페이 앱 등).
+  Future<bool> _cancelFromOtherApp(ParsedPayment p, DateTime at, String app) async {
+    if (app.isEmpty) return false;
+    return (await _recentList()).any(
+      (e) =>
+          e['kind'] == p.kind.name &&
+          e['amount'] == p.amount &&
+          e['app'] != app &&
+          (at.millisecondsSinceEpoch - (e['at'] as int)).abs() <= const Duration(minutes: 10).inMilliseconds,
+    );
   }
 
   /// 30초 안에 다른 앱이 알려 준 같은 금액의 자동 기록.
@@ -204,6 +223,14 @@ class Capturer {
       final raw = cleanRaw(p.raw);
       final done = ledger.txns.where((t) => (t.cancelled || t.refunded > 0) && t.raw.contains(raw)).firstOrNull;
       if (raw.isNotEmpty && done != null) return CaptureResult(CaptureOutcome.duplicate, done);
+      // 이미 물어본 취소, 또는 다른 앱이 방금 알려 준 같은 금액의 취소
+      final asked = ledger.pendingCancels.any(
+        (c) => c.raw == raw || (p.posted && !c.done && c.amount == p.amount && c.merchant == p.merchant),
+      );
+      if (asked || (at != null && await _cancelFromOtherApp(p, at, app))) {
+        await _remember(p.dedupeKey);
+        return CaptureResult(CaptureOutcome.duplicate);
+      }
     }
     if (p.posted) {
       final same = await _alreadyPosted(p, app);
@@ -215,19 +242,26 @@ class Capturer {
     await _remember(p.dedupeKey);
 
     if (p.kind == PayKind.cancel) {
-      final orig = findOriginal(p);
-      if (orig == null) return CaptureResult(CaptureOutcome.ignored);
-      // 지우지 않고 ‘취소됨’으로 남겨요 (합계에서는 빠져요). 취소 알림 원문도 덧붙여요.
-      // 금액이 남은 금액보다 적으면 부분 취소: 그만큼만 빼요.
-      final raw = [orig.raw, cleanRaw(p.raw)].where((r) => r.trim().isNotEmpty).join('\n\n');
-      final refunded = orig.refunded + p.amount;
-      // 부분 취소는 짐작이 틀릴 수 있어서 ‘자동 기록 확인’에 다시 올려 사람이 보게 해요.
-      final marked = p.amount < orig.net
-          ? orig.copyWith(refunded: refunded, raw: raw, checked: false)
-          : orig.copyWith(cancelled: true, raw: raw);
-      await ledger.saveTxn(marked);
-      await queuePush(ledger, marked, cancelAmount: p.amount);
-      return CaptureResult(CaptureOutcome.cancelled, marked);
+      if (at != null && app.isNotEmpty) await _rememberCancel(p, at, app);
+      final accountId = knownAccount(p, app: app)?.id;
+      final orig = findOriginal(p, accountId: accountId);
+      if (orig != null) {
+        return CaptureResult(CaptureOutcome.cancelled, await applyCancel(ledger, orig, p.amount, cleanRaw(p.raw)));
+      }
+      // 이미 취소 처리된 같은 결제가 있으면 같은 취소를 다시 알려 준 것
+      final done = await _alreadyPosted(p, app);
+      if (done != null) return CaptureResult(CaptureOutcome.duplicate, done);
+      await ledger.addCancel(
+        PendingCancel(
+          id: ledger.newId(),
+          amount: p.amount,
+          merchant: p.merchant,
+          day: dateOnly(p.time),
+          raw: cleanRaw(p.raw),
+          accountId: accountId,
+        ),
+      );
+      return CaptureResult(CaptureOutcome.asked);
     }
 
     final t = await toTxn(p, checked: false, app: app);
@@ -241,26 +275,20 @@ class Capturer {
   /// 1) 금액(또는 부분 취소 뒤 남은 금액)이 같고 가게 이름이 비슷한 것
   /// 2) 없으면 부분 취소: 같은 가게이고 남은 금액이 취소 금액보다 큰 것.
   ///    가게 이름이 있어야 하고, 맞는 결제가 딱 하나일 때만 (여럿이면 틀릴 수 있어서 건드리지 않아요)
-  Txn? findOriginal(ParsedPayment p) {
-    final from = dateOnly(p.time.subtract(const Duration(days: 60)));
-    final m = p.merchant;
-    bool same(Txn t) => t.memo.isNotEmpty && (t.memo.contains(m) || m.contains(t.memo));
-    Txn? latest(bool Function(Txn) ok) {
-      Txn? best;
-      for (final t in ledger.txns) {
-        if (t.type != TxType.expense || t.cancelled || t.date.isBefore(from) || !ok(t)) continue;
-        if (best == null || t.date.isAfter(best.date) || t.date == best.date && t.createdAt > best.createdAt) best = t;
-      }
-      return best;
-    }
-
-    final exact = latest((t) => (t.amount == p.amount || t.net == p.amount) && (m.isEmpty || same(t)));
-    if (exact != null || m.isEmpty) return exact;
-    final partial = [
-      for (final t in ledger.txns)
-        if (t.type == TxType.expense && !t.cancelled && !t.date.isBefore(from) && same(t) && t.net > p.amount) t,
-    ];
-    return partial.length == 1 ? partial.single : null;
+  /// 3) 카드를 알면([accountId]) 같은 카드 결제를 먼저 봐요
+  Txn? findOriginal(ParsedPayment p, {String? accountId}) {
+    final all = cancelCandidates(
+      ledger,
+      amount: p.amount,
+      merchant: p.merchant,
+      accountId: accountId,
+      day: dateOnly(p.time),
+    );
+    final exact = all.where((t) => t.net == p.amount || t.amount == p.amount).firstOrNull;
+    if (exact != null || p.merchant.isEmpty) return exact;
+    final ours = all.where((t) => t.accountId == accountId).toList();
+    if (ours.length == 1) return ours.single;
+    return all.length == 1 ? all.single : null;
   }
 
   /// 결제 → 내역 (저장은 안 해요). 붙여넣기 화면에서 미리 채울 때도 써요.
@@ -297,20 +325,24 @@ class Capturer {
   /// 카드사·은행 이름에 맞는 계좌. 없으면 만들어요.
   /// 먼저 알림 글·보낸 앱 이름에서 내가 만든 계좌 이름을 찾고, 없으면 카드사 이름으로 찾아요.
   Future<String> accountFor(ParsedPayment p, {String app = ''}) async {
-    final own = ownAccount(p.raw) ?? ownAccount(app);
-    if (own != null) return own.id;
+    final known = knownAccount(p, app: app);
+    if (known != null) return known.id;
     final src = p.source;
     if (src.isEmpty) {
       return (ledger.accounts.where((a) => a.group == AccountGroup.card).firstOrNull ?? ledger.accounts.firstOrNull)
               ?.id ??
           (await _create('카드', AccountGroup.card)).id;
     }
-    final key = src.replaceAll(RegExp(r'카드$|뱅크$'), '').replaceAll('KB', '').trim();
-    for (final a in ledger.accounts) {
-      if (a.name.contains(key) || a.name.contains(src)) return a.id;
-    }
     final isBank = src.contains('뱅크') || src == '토스' || src == '카카오페이' || p.kind == PayKind.income;
     return (await _create(src, isBank ? AccountGroup.bank : AccountGroup.card)).id;
+  }
+
+  /// 알림에서 알아낸 계좌. 모르거나 아직 없는 계좌면 null (새로 만들지 않아요).
+  Account? knownAccount(ParsedPayment p, {String app = ''}) {
+    final own = ownAccount(p.raw) ?? ownAccount(app);
+    if (own != null || p.source.isEmpty) return own;
+    final key = p.source.replaceAll(RegExp(r'카드$|뱅크$'), '').replaceAll('KB', '').trim();
+    return ledger.accounts.where((a) => a.name.contains(key) || a.name.contains(p.source)).firstOrNull;
   }
 
   Future<Account> _create(String name, AccountGroup g) async {
@@ -318,6 +350,55 @@ class Capturer {
     await ledger.saveAccount(a);
     return a;
   }
+}
+
+/// 이 취소의 원래 결제일 수 있는 지출: 60일 안, 아직 남은 금액이 취소 금액 이상, 같은 가게.
+/// 가게 이름을 모르면 같은 카드의 지출. 같은 카드 먼저, 그 안에서는 최근 순.
+List<Txn> cancelCandidates(
+  Ledger l, {
+  required int amount,
+  required String merchant,
+  String? accountId,
+  required DateTime day,
+}) {
+  final from = day.subtract(const Duration(days: 60));
+  bool same(Txn t) => merchant.isEmpty
+      ? accountId == null || t.accountId == accountId
+      : t.memo.isNotEmpty && (t.memo.contains(merchant) || merchant.contains(t.memo));
+  return [
+    for (final t in l.txns)
+      if (t.type == TxType.expense &&
+          !t.cancelled &&
+          !t.date.isBefore(from) &&
+          (t.net >= amount || t.amount == amount) &&
+          same(t))
+        t,
+  ]..sort((a, b) {
+    final mine = (b.accountId == accountId ? 1 : 0) - (a.accountId == accountId ? 1 : 0);
+    if (mine != 0) return mine;
+    final d = b.date.compareTo(a.date);
+    if (d != 0) return d;
+    final t = b.time.compareTo(a.time);
+    return t != 0 ? t : b.createdAt.compareTo(a.createdAt);
+  });
+}
+
+/// 원래 결제에서 취소 금액을 빼요. 지우지 않고 ‘취소됨’(또는 부분 취소)으로 남기고, 취소 알림 원문도 덧붙여요.
+/// 부분 취소를 앱이 짐작했으면 ‘자동 기록 확인’에 다시 올려 사람이 보게 해요 ([chosen] 이면 직접 고른 것).
+Future<Txn> applyCancel(Ledger ledger, Txn orig, int amount, String cancelRaw, {bool chosen = false}) async {
+  final raw = [orig.raw, cancelRaw].where((r) => r.trim().isNotEmpty).join('\n\n');
+  final marked = amount < orig.net
+      ? orig.copyWith(refunded: orig.refunded + amount, raw: raw, checked: chosen ? null : false)
+      : orig.copyWith(cancelled: true, raw: raw);
+  await ledger.saveTxn(marked);
+  await queuePush(ledger, marked, cancelAmount: amount);
+  return marked;
+}
+
+/// 물어본 취소에 답했어요: 고른 결제 [t] 에서 빼거나, null 이면 무시.
+Future<void> resolveCancel(Ledger l, PendingCancel c, Txn? t) async {
+  await l.finishCancel(c.id);
+  if (t != null) await applyCancel(l, t, c.amount, c.raw, chosen: true);
 }
 
 /// 가족 가계부일 때, 자동으로 기록된 결제를 가족에게 알릴 대기열에 넣어요.
