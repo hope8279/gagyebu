@@ -260,4 +260,21 @@ void main() {
     expect(read('승인완료', '동네몰(주)-동네몰(주)').kind, PayKind.expense);
     expect(read('부분취소완료', '동네몰-강남점').merchant, '동네몰-강남점');
   });
+
+  test('관리비 납부 안내: 금액 앞의 ‘○월분 요금’이 메모, 납부 결과 문구는 메모가 아니에요', () {
+    ParsedPayment read(String line) => parsePayment(
+      '<제목:\u200e [NH카드]아파트관리비\u200e 정상승인\u200e 안내>\n[NH농협카드] 행복마을아파트 101동 202호\n$line\n카드 정상(승인)납부 완료.',
+      now: DateTime(2026, 12, 7, 20),
+    )!;
+    final p = read('10월분 관리비 150,000원');
+    expect((p.kind, p.amount, p.merchant, p.source), (PayKind.expense, 150000, '10월분 관리비', 'NH농협카드'));
+    expect(guessCategory(p.merchant, p.kind), '주거·통신');
+    expect(read('10월분 수도 요금 23,000원').merchant, '10월분 수도 요금');
+    expect(read('150,000원').merchant, isNot(contains('납부')));
+    // ‘월분’ 이 없는 보통 결제는 그대로
+    expect(
+      parsePayment('신한카드(1234)승인 홍*동 12,500원(일시불)12/07 12:34 동네납부상회', now: DateTime(2026, 12, 7, 20))!.merchant,
+      '동네납부상회',
+    );
+  });
 }

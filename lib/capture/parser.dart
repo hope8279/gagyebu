@@ -239,6 +239,12 @@ bool _isToss(String app) {
 }
 
 String _merchant(String t, RegExpMatch? tm) {
+  // 0) ‘10월분 관리비 150,000원’ 처럼 금액 앞에 요금 이름
+  final bill = RegExp(r'(\d{1,2}월분\s*[가-힣A-Za-z·]+(?: [가-힣A-Za-z·]+)?)\s*[\d,]+\s*원').firstMatch(t);
+  if (bill != null) {
+    final c = _clean(bill.group(1)!.replaceAll(RegExp(r'\s*금액$'), ''));
+    if (c.isNotEmpty) return c;
+  }
   String? pick;
   // 1) ‘| 가게’ 또는 ‘· 가게’ 형식 (은행 앱 알림)
   final bar = RegExp(r'[|｜]\s*([^|｜\n]+)$')
@@ -287,13 +293,17 @@ String _merchant(String t, RegExpMatch? tm) {
   }
   if (pick == null || _clean(pick).isEmpty) {
     final after = RegExp(r'원\s*(?:결제|승인|사용|출금|입금)?\s*([^\n]+)').firstMatch(t);
-    if (after != null) pick = after.group(1);
+    if (after != null && !_payStatusRe.hasMatch(after.group(1)!)) pick = after.group(1);
   }
   // 4) 여러 줄이면 금액·시각·이름·누적·광고 문구가 아닌 줄
   if (pick == null || _clean(pick).isEmpty) {
     for (final line in t.split('\n').reversed) {
       final c = _clean(line);
-      if (c.isNotEmpty && !_amountRe.hasMatch(line) && !_looksLikeHeader(line) && !_isPromo(line)) {
+      if (c.isNotEmpty &&
+          !_amountRe.hasMatch(line) &&
+          !_looksLikeHeader(line) &&
+          !_isPromo(line) &&
+          !_payStatusRe.hasMatch(line)) {
         pick = c;
         break;
       }
@@ -301,6 +311,9 @@ String _merchant(String t, RegExpMatch? tm) {
   }
   return _clean(pick ?? '');
 }
+
+/// ‘카드 정상(승인)납부 완료.’, ‘납부되었습니다’ 처럼 결과만 적힌 줄.
+final _payStatusRe = RegExp(r'^\s*(카드|자동|정상|승인|이체|[()\s])*납부[가\s]*(완료|되었|됐)');
 
 /// ‘보너스 포인트 적립 가능’, ‘결제 혜택’ 같은 안내·광고 문구.
 bool _isPromo(String s) => RegExp(r'적립|혜택|포인트|쿠폰|이벤트|가능|받으세요|확인하세요').hasMatch(s);
