@@ -518,4 +518,77 @@ void main() {
     expect(find.byKey(const Key('cancelAsk')), findsNothing);
     expect((l.txnById('a')!.net, l.txnById('b')!.net), (11100, 30000));
   });
+
+  testWidgets('통계: 그래프에 분류 이름과 %, 주간·월간·연간을 골라 봐요', (tester) async {
+    final l = await pumpApp(tester, empty: true); // 오늘은 12월 6일 일요일
+    final acc = l.accounts.first.id;
+    Future<void> spend(String id, String cat, int amount, DateTime d) =>
+        l.saveTxn(Txn(id: id, type: TxType.expense, date: d, amount: amount, accountId: acc, category: cat));
+    await spend('a', '식비', 60000, DateTime(2026, 12, 2));
+    await spend('b', '쇼핑', 38000, DateTime(2026, 12, 3));
+    await spend('c', '교통', 2000, DateTime(2026, 12, 4)); // 2%
+    await spend('d', '의료', 100000, DateTime(2026, 5, 1));
+    l.goToday();
+    await tester.tap(find.text('통계'));
+    await tester.pumpAndSettle();
+    expect(find.text('월간'), findsOneWidget);
+    expect(find.text('60.0%'), findsOneWidget);
+    expect(find.byKey(const Key('slice-쇼핑')), findsOneWidget);
+    expect(find.byKey(const Key('slice-교통')), findsNothing); // 너무 작은 조각
+    expect(find.text('월 예산'), findsOneWidget);
+
+    Future<void> pick(String name) async {
+      await tester.tap(find.byKey(const Key('statPeriod')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      await tester.pumpAndSettle();
+    }
+
+    await pick('연간');
+    expect(find.text('2026년'), findsOneWidget);
+    expect(find.text('50.0%'), findsOneWidget); // 의료 10만 / 20만
+    expect(find.text('월 예산'), findsNothing);
+    await pick('주간');
+    expect(find.text('11월 30일 ~ 12월 6일'), findsOneWidget);
+    expect(find.text('지난주 같은 기간 대비'), findsOneWidget);
+    await tester.tap(find.byTooltip('이전 주'));
+    await tester.pumpAndSettle();
+    expect(find.text('11월 23일 ~ 29일'), findsOneWidget);
+    expect(find.text('이 주의 지출 내역이 없어요.'), findsOneWidget);
+    // 일일 탭은 월 단위 그대로
+    await tester.tap(find.text('일일'));
+    await tester.pumpAndSettle();
+    expect(find.text('2026년 12월'), findsOneWidget);
+  });
+
+  testWidgets('통계: 작은 분류가 많아도 이름끼리 겹치지 않아요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    final acc = l.accounts.first.id;
+    final cats = categoriesFor(TxType.expense).take(10).toList();
+    for (var i = 0; i < cats.length; i++) {
+      await l.saveTxn(
+        Txn(
+          id: 't$i',
+          type: TxType.expense,
+          date: now,
+          amount: i == 0 ? 60000 : 4500,
+          accountId: acc,
+          category: cats[i].name,
+        ),
+      );
+    }
+    await tester.tap(find.text('통계'));
+    await tester.pumpAndSettle();
+    final boxes = [
+      for (final c in cats)
+        if (find.byKey(Key('slice-${c.name}')).evaluate().isNotEmpty)
+          tester.getRect(find.byKey(Key('slice-${c.name}'))),
+    ];
+    expect(boxes.length, greaterThan(6));
+    for (var i = 0; i < boxes.length; i++) {
+      for (var j = i + 1; j < boxes.length; j++) {
+        expect(boxes[i].deflate(1).overlaps(boxes[j].deflate(1)), isFalse);
+      }
+    }
+  });
 }

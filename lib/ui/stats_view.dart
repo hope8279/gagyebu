@@ -7,6 +7,18 @@ import '../state/ledger.dart';
 import 'format.dart';
 import 'widgets/donut.dart';
 
+/// 보고 있는 기간: ‘2026년 12월’, ‘2026년’, ‘12월 28일 ~ 1월 3일’ (올해가 아니면 연도도).
+String statRangeText(Ledger l) {
+  final (a, b) = l.statRange;
+  return switch (l.statPeriod) {
+    StatPeriod.year => '${a.year}년',
+    StatPeriod.month => '${a.year}년 ${a.month}월',
+    StatPeriod.week =>
+      '${a.year == l.today.year || b.year == l.today.year ? '' : '${a.year}년 '}${a.month}월 ${a.day}일 ~ '
+          '${a.month == b.month ? '' : '${b.month}월 '}${b.day}일',
+  };
+}
+
 class StatsView extends StatefulWidget {
   const StatsView({super.key});
 
@@ -20,35 +32,67 @@ class _StatsViewState extends State<StatsView> {
   @override
   Widget build(BuildContext context) {
     final l = context.watch<Ledger>();
-    final rows = l.byCategory(l.month, type);
+    final rows = Ledger.categorySums(l.statTxns, type);
     final total = rows.fold<int>(0, (a, r) => a + r.amount);
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final prev = l.previousPeriodTotal(type);
+    final prev = l.statPreviousTotal(type);
     final diff = total - prev;
+    final (here, before) = switch (l.statPeriod) {
+      StatPeriod.week => ('주', '지난주'),
+      StatPeriod.month => ('달', '지난달'),
+      StatPeriod.year => ('해', '작년'),
+    };
+    final title = switch (l.statPeriod) {
+      StatPeriod.week => '주간',
+      StatPeriod.month => '${l.month.month}월',
+      StatPeriod.year => '${l.statRange.$1.year}년',
+    };
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 96),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedButton<TxType>(
-              segments: const [
-                ButtonSegment(value: TxType.expense, label: Text('지출')),
-                ButtonSegment(value: TxType.income, label: Text('수입')),
-              ],
-              selected: {type},
-              showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => type = s.first),
-            ),
+          child: Row(
+            children: [
+              SegmentedButton<TxType>(
+                segments: const [
+                  ButtonSegment(value: TxType.expense, label: Text('지출')),
+                  ButtonSegment(value: TxType.income, label: Text('수입')),
+                ],
+                selected: {type},
+                showSelectedIcon: false,
+                onSelectionChanged: (s) => setState(() => type = s.first),
+              ),
+              const Spacer(),
+              PopupMenuButton<StatPeriod>(
+                key: const Key('statPeriod'),
+                tooltip: '기간',
+                initialValue: l.statPeriod,
+                onSelected: l.setStatPeriod,
+                itemBuilder: (_) => [for (final p in StatPeriod.values) PopupMenuItem(value: p, child: Text(p.label))],
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(14, 7, 8, 7),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Theme.of(context).colorScheme.outline),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(l.statPeriod.label, style: const TextStyle(fontSize: 15)),
+                      Icon(Icons.expand_more, size: 20, color: muted),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         if (rows.isEmpty)
           Padding(
             padding: const EdgeInsets.all(48),
             child: Text(
-              '이 달의 ${type.label} 내역이 없어요.',
+              '이 $here의 ${type.label} 내역이 없어요.',
               textAlign: TextAlign.center,
               style: TextStyle(color: muted),
             ),
@@ -56,16 +100,17 @@ class _StatsViewState extends State<StatsView> {
         else ...[
           LayoutBuilder(
             builder: (context, c) {
-              final narrow = c.maxWidth < 440;
+              final narrow = c.maxWidth < 640;
               final donut = SizedBox(
-                width: narrow ? 200 : 190,
-                child: Donut(
+                width: narrow ? null : 360,
+                child: LabeledDonut(
+                  names: [for (final r in rows) r.name],
                   values: [for (final r in rows) r.amount],
                   colors: [for (final r in rows) r.color],
                   center: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('${l.month.month}월 ${type.label}', style: TextStyle(color: muted, fontSize: 13)),
+                      Text('$title ${type.label}', style: TextStyle(color: muted, fontSize: 13)),
                       Text('${won(total)}원', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     ],
                   ),
@@ -74,9 +119,9 @@ class _StatsViewState extends State<StatsView> {
               final good = type == TxType.expense ? diff <= 0 : diff >= 0;
               final facts = [
                 _Fact('가장 큰 항목', '${rows.first.name} ${(rows.first.amount / total * 100).round()}%'),
-                _Fact('하루 평균', '${won(total / l.daysElapsed)}원'),
+                _Fact('하루 평균', '${won(total / l.statDays)}원'),
                 _Fact(
-                  l.isCurrentMonth ? '지난달 같은 기간 대비' : '지난달 대비',
+                  l.isCurrentStat ? '$before 같은 기간 대비' : '$before 대비',
                   prev == 0 ? '기록 없음' : '${wonSigned(diff)}원',
                   color: prev == 0 ? null : (good ? AppColors.income(context) : AppColors.expense(context)),
                 ),
@@ -112,7 +157,9 @@ class _StatsViewState extends State<StatsView> {
               );
             },
           ),
-          if (type == TxType.expense) _BudgetCard(spent: total),
+          // 예산은 한 달 기준이라 월간에서만
+          if (type == TxType.expense && l.statPeriod == StatPeriod.month) _BudgetCard(spent: total),
+          if (type != TxType.expense || l.statPeriod != StatPeriod.month) const SizedBox(height: 4),
           for (final r in rows) _CategoryRow(r: r, total: total, max: rows.first.amount),
         ],
       ],

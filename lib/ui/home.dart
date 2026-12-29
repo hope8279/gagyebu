@@ -15,7 +15,7 @@ import 'format.dart';
 import '../update/updater.dart' show maybeAskUpdate;
 import 'push_card.dart' show maybeAskPush;
 import 'review_screen.dart';
-import 'stats_view.dart';
+import 'stats_view.dart' show StatsView, statRangeText;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -108,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       body: Column(
         children: [
-          if (tab < 3) const MonthHeader() else const AssetsHeader(),
+          if (tab < 3) MonthHeader(stats: tab == 2) else const AssetsHeader(),
           if (tab < 3) const CancelAskBanner(),
           if (tab < 3 && ledger.toReview.isNotEmpty) ReviewBanner(count: ledger.toReview.length),
           Expanded(child: body),
@@ -195,12 +195,22 @@ class ReviewBanner extends StatelessWidget {
 
 /// 초록 띠: 달 이동, 이번 달 합계(크게), 수입/지출.
 class MonthHeader extends StatelessWidget {
-  const MonthHeader({super.key});
+  const MonthHeader({super.key, this.stats = false});
+
+  /// 통계 탭: 고른 기간(주간·월간·연간)에 맞춰 보여 주고 움직여요.
+  final bool stats;
 
   @override
   Widget build(BuildContext context) {
     final l = context.watch<Ledger>();
-    final inc = l.monthIncome, exp = l.monthExpense, bal = inc - exp;
+    final period = stats ? l.statPeriod : StatPeriod.month;
+    final shown = stats ? l.statTxns : l.txnsIn(l.month);
+    final inc = Ledger.total(shown, TxType.income), exp = Ledger.total(shown, TxType.expense), bal = inc - exp;
+    final unit = switch (period) {
+      StatPeriod.week => '주',
+      StatPeriod.month => '달',
+      StatPeriod.year => '해',
+    };
     const white = TextStyle(color: Colors.white);
     return Container(
       color: AppColors.band(context),
@@ -215,29 +225,39 @@ class MonthHeader extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    IconButton(
-                      tooltip: '이전 달',
-                      onPressed: () => l.moveMonth(-1),
-                      icon: const Icon(Icons.chevron_left, color: Colors.white, size: 28),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: '이전 $unit',
+                            onPressed: () => stats ? l.moveStat(-1) : l.moveMonth(-1),
+                            icon: const Icon(Icons.chevron_left, color: Colors.white, size: 28),
+                          ),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                stats ? statRangeText(l) : '${l.month.year}년 ${l.month.month}월',
+                                style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: '다음 $unit',
+                            onPressed: () => stats ? l.moveStat(1) : l.moveMonth(1),
+                            icon: const Icon(Icons.chevron_right, color: Colors.white, size: 28),
+                          ),
+                        ],
+                      ),
                     ),
-                    Text(
-                      '${l.month.year}년 ${l.month.month}월',
-                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
-                    ),
-                    IconButton(
-                      tooltip: '다음 달',
-                      onPressed: () => l.moveMonth(1),
-                      icon: const Icon(Icons.chevron_right, color: Colors.white, size: 28),
-                    ),
-                    const Spacer(),
-                    if (!l.isCurrentMonth)
+                    if (stats ? !l.isCurrentStat : !l.isCurrentMonth)
                       TextButton(
-                        onPressed: l.goToday,
+                        onPressed: stats ? l.statToday : l.goToday,
                         style: TextButton.styleFrom(
                           foregroundColor: Colors.white,
                           backgroundColor: Colors.white.withValues(alpha: .16),
                         ),
-                        child: const Text('이번 달'),
+                        child: Text(period == StatPeriod.year ? '올해' : '이번 $unit'),
                       ),
                   ],
                 ),

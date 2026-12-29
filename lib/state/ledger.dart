@@ -17,6 +17,16 @@ class CategorySum {
   final Color color;
 }
 
+/// 통계 탭에서 보는 기간.
+enum StatPeriod {
+  week('주간'),
+  month('월간'),
+  year('연간');
+
+  const StatPeriod(this.label);
+  final String label;
+}
+
 /// 앱 전체 상태. 모든 기록을 메모리에 들고 있고, 바뀔 때마다 저장소에 바로 써요.
 class Ledger extends ChangeNotifier {
   Ledger(this.store, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
@@ -106,6 +116,110 @@ class Ledger extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- 통계 기간 ----------
+  /// 통계 탭에서 보는 기간. 월간이면 [month] 를 그대로 써요 (일일·달력 탭과 같은 달).
+  StatPeriod statPeriod = StatPeriod.month;
+
+  /// 주간·연간에서 보고 있는 주(월요일)나 해(1월 1일).
+  DateTime _statStart = DateTime(2000);
+
+  static DateTime _monday(DateTime d) => DateTime(d.year, d.month, d.day - (d.weekday - 1));
+
+  /// 보고 있는 기간의 첫날과 마지막 날.
+  (DateTime, DateTime) get statRange => switch (statPeriod) {
+    StatPeriod.week => (_statStart, DateTime(_statStart.year, _statStart.month, _statStart.day + 6)),
+    StatPeriod.month => (month, DateTime(month.year, month.month + 1, 0)),
+    StatPeriod.year => (_statStart, DateTime(_statStart.year, 12, 31)),
+  };
+
+  bool get isCurrentStat {
+    final (from, to) = statRange;
+    return !today.isBefore(from) && !today.isAfter(to);
+  }
+
+  /// 기간을 바꿔도 보던 때를 이어서 봐요 (지금을 보고 있었으면 지금, 아니면 보던 기간 안에서).
+  void setStatPeriod(StatPeriod p) {
+    if (p == statPeriod) return;
+    final (from, _) = statRange;
+    final at = isCurrentStat
+        ? today
+        // 한 주가 두 달·두 해에 걸치면 날이 더 많은 쪽 (목요일)
+        : (statPeriod == StatPeriod.week ? DateTime(from.year, from.month, from.day + 3) : from);
+    statPeriod = p;
+    _showStat(at);
+  }
+
+  void moveStat(int delta) {
+    final (from, _) = statRange;
+    switch (statPeriod) {
+      case StatPeriod.week:
+        _showStat(DateTime(from.year, from.month, from.day + 7 * delta));
+      case StatPeriod.month:
+        moveMonth(delta);
+      case StatPeriod.year:
+        _showStat(DateTime(from.year + delta));
+    }
+  }
+
+  void statToday() => statPeriod == StatPeriod.month ? goToday() : _showStat(today);
+
+  void _showStat(DateTime at) {
+    switch (statPeriod) {
+      case StatPeriod.week:
+        _statStart = _monday(at);
+      case StatPeriod.month:
+        month = DateTime(at.year, at.month);
+        selectedDay = isCurrentMonth ? today : month;
+      case StatPeriod.year:
+        _statStart = DateTime(at.year);
+    }
+    notifyListeners();
+  }
+
+  List<Txn> _between(DateTime from, DateTime to) => [
+    for (final t in txns)
+      if (!t.date.isBefore(from) && !t.date.isAfter(to)) t,
+  ];
+
+  /// 보고 있는 기간의 내역.
+  List<Txn> get statTxns {
+    final (from, to) = statRange;
+    return _between(from, to);
+  }
+
+  /// 바로 앞 기간의 합계. 지금 기간이면 오늘까지와 같은 만큼만 (지난주 같은 요일, 작년 같은 날짜까지).
+  int statPreviousTotal(TxType type) {
+    final (from, _) = statRange;
+    switch (statPeriod) {
+      case StatPeriod.week:
+        final last = isCurrentStat ? today : DateTime(from.year, from.month, from.day + 6);
+        return total(
+          _between(DateTime(from.year, from.month, from.day - 7), DateTime(last.year, last.month, last.day - 7)),
+          type,
+        );
+      case StatPeriod.month:
+        return previousPeriodTotal(type);
+      case StatPeriod.year:
+        final to = isCurrentStat
+            // 2월 29일이면 작년은 2월 28일까지
+            ? DateTime(today.year - 1, today.month, today.month == 2 && today.day == 29 ? 28 : today.day)
+            : DateTime(from.year - 1, 12, 31);
+        return total(_between(DateTime(from.year - 1), to), type);
+    }
+  }
+
+  /// 보고 있는 기간에서 지난 날 수 (하루 평균 계산용).
+  int get statDays {
+    final (from, to) = statRange;
+    final last = isCurrentStat ? today : to;
+    return DateTime.utc(
+          last.year,
+          last.month,
+          last.day,
+        ).difference(DateTime.utc(from.year, from.month, from.day)).inDays +
+        1;
+  }
+
   bool get isCurrentMonth => month.year == today.year && month.month == today.month;
 
   // ---------- 조회 ----------
@@ -151,9 +265,11 @@ class Ledger extends ChangeNotifier {
 
   List<Txn> onDay(DateTime d) => txns.where((t) => t.date == dateOnly(d)).toList().reversed.toList();
 
-  List<CategorySum> byCategory(DateTime m, TxType type) {
+  List<CategorySum> byCategory(DateTime m, TxType type) => categorySums(txnsIn(m), type);
+
+  static List<CategorySum> categorySums(Iterable<Txn> list, TxType type) {
     final sums = <String, int>{};
-    for (final t in txnsIn(m)) {
+    for (final t in list) {
       if (t.type == type && t.net > 0) sums[t.category] = (sums[t.category] ?? 0) + t.net;
     }
     final l = sums.entries.map((e) => CategorySum(e.key, e.value, categoryColor(type, e.key))).toList();

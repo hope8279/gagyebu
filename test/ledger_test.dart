@@ -202,4 +202,74 @@ void main() {
     expect(Txn.fromMap(l2.txnById('n')!.toMap()).time, '14:05');
     await dir.delete(recursive: true);
   });
+
+  group('통계 기간', () {
+    Future<Ledger> at(DateTime today, List<(DateTime, int)> spent) async {
+      final l = Ledger(MemoryStore(), clock: () => today);
+      await l.load(runRecurringNow: false);
+      await l.clearAll();
+      for (final (d, n) in spent) {
+        await l.saveTxn(Txn(id: l.newId(), type: TxType.expense, date: d, amount: n, accountId: l.accounts.first.id));
+      }
+      l.goToday();
+      return l;
+    }
+
+    int sum(Ledger l) => Ledger.total(l.statTxns, TxType.expense);
+
+    test('주간은 월~일 (해를 넘어도), 지난주 같은 요일까지와 비교', () async {
+      final l = await at(DateTime(2026, 12, 30), [
+        (DateTime(2026, 12, 27), 1), // 지난주 일요일
+        (DateTime(2026, 12, 28), 10),
+        (DateTime(2026, 12, 30), 20),
+        (DateTime(2027, 1, 3), 40), // 이번 주 일요일
+        (DateTime(2027, 1, 4), 80),
+        (DateTime(2026, 12, 21), 100),
+        (DateTime(2026, 12, 23), 200),
+        (DateTime(2026, 12, 24), 400), // 지난주 목요일: 비교에서 빠져요
+      ]);
+      expect(l.statPeriod, StatPeriod.month);
+      l.setStatPeriod(StatPeriod.week);
+      expect(l.statRange, (DateTime(2026, 12, 28), DateTime(2027, 1, 3)));
+      expect((sum(l), l.statDays, l.statPreviousTotal(TxType.expense)), (70, 3, 300));
+      l.moveStat(-1);
+      expect(l.statRange, (DateTime(2026, 12, 21), DateTime(2026, 12, 27)));
+      expect((sum(l), l.statDays, l.isCurrentStat), (701, 7, false));
+      l.statToday();
+      expect(l.isCurrentStat, isTrue);
+    });
+
+    test('연간은 작년 같은 날짜까지와 비교', () async {
+      final l = await at(DateTime(2026, 3, 10), [
+        (DateTime(2026, 1, 1), 10),
+        (DateTime(2026, 3, 10), 20),
+        (DateTime(2025, 3, 10), 100),
+        (DateTime(2025, 3, 11), 200),
+        (DateTime(2025, 12, 31), 400),
+      ]);
+      l.setStatPeriod(StatPeriod.year);
+      expect((sum(l), l.statDays, l.statPreviousTotal(TxType.expense)), (30, 69, 100));
+      l.moveStat(-1);
+      expect((sum(l), l.statDays), (700, 365));
+    });
+
+    test('윤년 2월 29일의 작년 비교는 2월 28일까지', () async {
+      final l = await at(DateTime(2028, 2, 29), [(DateTime(2027, 2, 28), 10), (DateTime(2027, 3, 1), 20)]);
+      l.setStatPeriod(StatPeriod.year);
+      expect(l.statPreviousTotal(TxType.expense), 10);
+    });
+
+    test('기간을 바꿔도 보던 때를 이어서 보고, 주간·연간에서 움직여도 일일 탭의 달은 그대로', () async {
+      final l = await at(DateTime(2026, 12, 30), []);
+      l.setStatPeriod(StatPeriod.year);
+      l.moveStat(-1);
+      expect(l.month, DateTime(2026, 12));
+      l.setStatPeriod(StatPeriod.month);
+      expect(l.month, DateTime(2025, 1));
+      l.setStatPeriod(StatPeriod.week);
+      expect(l.statRange.$1, DateTime(2024, 12, 30)); // 1월 1일이 든 주
+      l.setStatPeriod(StatPeriod.month);
+      expect(l.month, DateTime(2025, 1)); // 걸친 주는 날이 많은 달
+    });
+  });
 }
