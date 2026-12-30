@@ -255,7 +255,7 @@ class _EntryFormState extends State<EntryForm> {
   /// 내가 적은 내역만 숨길 수 있어요 (가족이 적은 걸 숨기면 가족 쪽에서 지워지니까).
   bool get _canHide {
     final e = widget.existing;
-    return hidden || (l.shared && (e == null || e.hidden || e.author == l.author));
+    return hidden || (Ledger.canHide && l.shared && (e == null || e.hidden || e.author == l.author));
   }
 
   Future<void> _pickDate() async {

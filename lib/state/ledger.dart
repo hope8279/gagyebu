@@ -56,6 +56,10 @@ class Ledger extends ChangeNotifier {
   /// 가족 가계부에 들어가 있는지.
   bool shared = false;
 
+  /// 나만 보기·조용히 기록하기는 설치형 앱에만 있어요. 숨긴 내역은 기기에만 있는데,
+  /// 웹앱은 브라우저가 저장한 내용을 지울 수 있어서요. (테스트에서 바꿔요)
+  static bool canHide = !kIsWeb;
+
   /// 조용히 기록하기: 켜 둔 동안 이 기기가 기록하는 내역은 모두 ‘나만 보기’ (가족과 쓸 때만).
   bool quiet = false;
   static const quietKey = 'quiet.on';
@@ -94,7 +98,7 @@ class Ledger extends ChangeNotifier {
     await _loadCustomCats();
     hasSample = await store.getSetting('sample') == '1';
     pendingCancels = await _loadCancels();
-    quiet = await store.getSetting(quietKey) == '1';
+    quiet = canHide && await store.getSetting(quietKey) == '1';
     month = DateTime(today.year, today.month);
     selectedDay = today;
     if (runRecurringNow) await runRecurring();
@@ -773,7 +777,7 @@ class Ledger extends ChangeNotifier {
     catMemory = await _loadCatMemory();
     await _loadCustomCats();
     pendingCancels = await _loadCancels();
-    quiet = await store.getSetting(quietKey) == '1';
+    quiet = canHide && await store.getSetting(quietKey) == '1';
     _sort();
     notifyListeners();
   }

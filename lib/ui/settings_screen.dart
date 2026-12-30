@@ -29,7 +29,7 @@ class SettingsScreen extends StatelessWidget {
             title: '가족 가계부',
             children: [
               const FamilyCard(inBox: true),
-              if (l.shared)
+              if (l.shared && Ledger.canHide)
                 SwitchListTile(
                   key: const Key('quiet'),
                   secondary: const Icon(Icons.lock_outline),

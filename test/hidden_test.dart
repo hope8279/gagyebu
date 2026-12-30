@@ -201,4 +201,40 @@ void main() {
     ds.dispose();
     ms.dispose();
   });
+
+  testWidgets('웹앱에는 나만 보기·조용히 기록하기가 없어요', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    Ledger.canHide = false;
+    addTearDown(() => Ledger.canHide = true);
+    await family();
+    await dad.saveTxn(
+      Txn(
+        id: 'mine',
+        type: TxType.expense,
+        date: now,
+        amount: 5000,
+        accountId: dad.accounts.first.id,
+        memo: '동네꽃집',
+        author: '아빠',
+      ),
+    );
+    await tester.pumpWidget(GagyebuApp(ledger: dad, sync: ds));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('동네꽃집'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('hidden')), findsNothing);
+    Navigator.of(tester.element(find.byKey(const Key('cancelled')))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('자산'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('openSettings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('familyCard')), findsOneWidget);
+    expect(find.byKey(const Key('quiet')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    ds.dispose();
+    ms.dispose();
+  });
 }
