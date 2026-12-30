@@ -25,7 +25,21 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
-          const SectionBox(title: '가족 가계부', children: [FamilyCard(inBox: true)]),
+          SectionBox(
+            title: '가족 가계부',
+            children: [
+              const FamilyCard(inBox: true),
+              if (l.shared)
+                SwitchListTile(
+                  key: const Key('quiet'),
+                  secondary: const Icon(Icons.lock_outline),
+                  title: const Text('조용히 기록하기'),
+                  subtitle: const Text('켜 둔 동안 이 기기가 기록하는 내역은 모두 ‘나만 보기’가 돼요. 가족에게 올라가지도, 알림이 가지도 않아요.'),
+                  value: l.quiet,
+                  onChanged: l.setQuiet,
+                ),
+            ],
+          ),
           const AutoCaptureCard(),
           SectionBox(
             title: '데이터',

@@ -264,7 +264,9 @@ class Capturer {
       return CaptureResult(CaptureOutcome.asked);
     }
 
-    final t = await toTxn(p, checked: false, app: app);
+    var t = await toTxn(p, checked: false, app: app);
+    // 조용히 기록하기: 저장된 값을 바로 읽어요 (화면과 백그라운드가 따로 돌아서)
+    if (ledger.shared && await ledger.store.getSetting(Ledger.quietKey) == '1') t = t.copyWith(hidden: true);
     await ledger.saveTxn(t);
     if (at != null) await _rememberRecent(t, p, at, app);
     await queuePush(ledger, t);
@@ -407,10 +409,12 @@ const pushQueueKey = 'push.pending';
 
 /// [cancelAmount] 가 있으면 결제 취소 알림 (부분 취소면 취소된 금액).
 Future<void> queuePush(Ledger ledger, Txn t, {int? cancelAmount}) async {
+  if (t.hidden) return; // 나만 보기
   final hh = await ledger.store.getSetting('sync.household');
   if (hh == null || hh.isEmpty) return;
   final q = await readPushQueue(ledger);
   q.add({
+    'id': t.id, // 보내기 전에 숨기면 빼려고 (서버에는 안 보내요)
     'memo': t.memo,
     'amount': cancelAmount ?? t.amount,
     'kind': cancelAmount != null ? 'cancel' : (t.type == TxType.income ? 'income' : 'expense'),

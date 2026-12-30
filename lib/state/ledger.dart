@@ -56,6 +56,16 @@ class Ledger extends ChangeNotifier {
   /// 가족 가계부에 들어가 있는지.
   bool shared = false;
 
+  /// 조용히 기록하기: 켜 둔 동안 이 기기가 기록하는 내역은 모두 ‘나만 보기’ (가족과 쓸 때만).
+  bool quiet = false;
+  static const quietKey = 'quiet.on';
+
+  Future<void> setQuiet(bool on) async {
+    quiet = on;
+    await store.setSetting(quietKey, on ? '1' : '0');
+    notifyListeners();
+  }
+
   void _touch(String kind, String id) => onLocalChange?.call(kind, id);
 
   /// 동기화 상태가 바뀌었을 때 화면을 다시 그리게 해요.
@@ -84,6 +94,7 @@ class Ledger extends ChangeNotifier {
     await _loadCustomCats();
     hasSample = await store.getSetting('sample') == '1';
     pendingCancels = await _loadCancels();
+    quiet = await store.getSetting(quietKey) == '1';
     month = DateTime(today.year, today.month);
     selectedDay = today;
     if (runRecurringNow) await runRecurring();
@@ -317,10 +328,12 @@ class Ledger extends ChangeNotifier {
   }
 
   /// 이 카드의 이번 실적 기간 사용 금액 (취소는 빼고, 부분 취소는 남은 금액만).
-  CardPerf perfOf(Account a) {
+  /// [family] 면 나만 보기 내역을 빼고 (가족에게 보내는 알림용).
+  CardPerf perfOf(Account a, {bool family = false}) {
     final (start, end) = perfPeriod(a.perfStart, today);
     var spent = 0;
     for (final t in txns) {
+      if (family && t.hidden) continue;
       if (t.type == TxType.expense && t.accountId == a.id && !t.date.isBefore(start) && !t.date.isAfter(end)) {
         spent += t.net;
       }
@@ -329,9 +342,9 @@ class Ledger extends ChangeNotifier {
   }
 
   /// 실적·한도를 정해 둔 카드들.
-  List<CardPerf> get cardPerfs => [
+  List<CardPerf> cardPerfs({bool family = false}) => [
     for (final a in accounts)
-      if (a.hasPerf) perfOf(a),
+      if (a.hasPerf) perfOf(a, family: family),
   ];
 
   // ---------- 카드 결제 예정 ----------
@@ -354,9 +367,10 @@ class Ledger extends ChangeNotifier {
   }
 
   /// 이 카드로 기간 안에 쓴 금액 (취소는 빼고, 부분 취소는 남은 금액만).
-  int spentOn(String accountId, DateTime start, DateTime end) {
+  int spentOn(String accountId, DateTime start, DateTime end, {bool family = false}) {
     var sum = 0;
     for (final t in txns) {
+      if (family && t.hidden) continue;
       if (t.type == TxType.expense && t.accountId == accountId && !t.date.isBefore(start) && !t.date.isAfter(end)) {
         sum += t.net;
       }
@@ -365,17 +379,18 @@ class Ledger extends ChangeNotifier {
   }
 
   /// 이 카드의 다음 결제 예정 금액.
-  CardBill billOf(Account a) {
+  CardBill billOf(Account a, {bool family = false}) {
     final pay = nextPayDate(a.payDay, today);
     final (start, end) = billPeriod(a.billStart, pay);
-    return CardBill(a, pay, start, end, spentOn(a.id, start, end), inProgress: !end.isBefore(today));
+    return CardBill(a, pay, start, end, spentOn(a.id, start, end, family: family), inProgress: !end.isBefore(today));
   }
 
   /// 결제일을 정해 둔 카드들 (결제일이 가까운 순).
-  List<CardBill> get cardBills =>
+  List<CardBill> get cardBills => cardBillsFor();
+  List<CardBill> cardBillsFor({bool family = false}) =>
       [
         for (final a in accounts)
-          if (a.hasBill) billOf(a),
+          if (a.hasBill) billOf(a, family: family),
       ]..sort((x, y) {
         final c = x.payDate.compareTo(y.payDate);
         return c != 0 ? c : x.account.sort.compareTo(y.account.sort);
@@ -451,6 +466,8 @@ class Ledger extends ChangeNotifier {
   // ---------- 거래 ----------
   Future<void> saveTxn(Txn t) async {
     final i = txns.indexWhere((x) => x.id == t.id);
+    // 나만 보기: 가족에게 보내지 않아요. 이미 올라간 내역을 숨기면 가족 쪽에서 지우라고 알려요 ([localData] 가 null)
+    final secret = t.hidden && (i < 0 || txns[i].hidden);
     if (i >= 0) {
       txns[i] = t;
     } else {
@@ -458,7 +475,7 @@ class Ledger extends ChangeNotifier {
     }
     _sort();
     await store.saveTxn(t);
-    _touch('txn', t.id);
+    if (!secret) _touch('txn', t.id);
     month = DateTime(t.date.year, t.date.month);
     selectedDay = t.date;
     notifyListeners();
@@ -470,7 +487,7 @@ class Ledger extends ChangeNotifier {
     if (i < 0) return null;
     final t = txns.removeAt(i);
     await store.deleteTxn(id);
-    _touch('txn', id);
+    if (!t.hidden) _touch('txn', id);
     notifyListeners();
     return t;
   }
@@ -545,7 +562,7 @@ class Ledger extends ChangeNotifier {
     txns.add(t);
     _sort();
     await store.saveTxn(t);
-    _touch('txn', t.id);
+    if (!t.hidden) _touch('txn', t.id);
     notifyListeners();
   }
 
@@ -658,7 +675,7 @@ class Ledger extends ChangeNotifier {
   // ---------- 동기화 ----------
   /// 이 기기의 기록을 서버 형식으로 (지워졌으면 null).
   Map<String, Object?>? localData(String kind, String id) => switch (kind) {
-    'txn' => txnById(id)?.toMap(),
+    'txn' => txnById(id)?.hidden == true ? null : txnById(id)?.toMap(),
     'account' => accountById(id)?.toMap(),
     'recurring' => recurringById(id)?.toMap(),
     'setting' when id == 'budget' => {'value': '$budget'},
@@ -674,7 +691,8 @@ class Ledger extends ChangeNotifier {
   /// 지금 가진 모든 기록의 (kind, id) 목록. 새 가족 가계부에 처음 올릴 때 써요.
   List<(String, String)> allKeys() => [
     for (final a in accounts) ('account', a.id),
-    for (final t in txns) ('txn', t.id),
+    for (final t in txns)
+      if (!t.hidden) ('txn', t.id),
     for (final r in recurring) ('recurring', r.id),
     ('setting', 'budget'),
     if (customCategories.values.any((l) => l.isNotEmpty)) ('setting', 'categories'),
@@ -687,6 +705,9 @@ class Ledger extends ChangeNotifier {
     for (final r in rows) {
       final data = r.data;
       switch (r.kind) {
+        case 'txn' when txnById(r.id)?.hidden == true:
+          // 내가 숨긴 내역: 서버의 ‘지움’은 내가 보낸 것이라 그대로 두고, 가족이 고쳐서 다시 생겼으면 또 내려요
+          if (!r.deleted && data != null) _touch('txn', r.id);
         case 'txn':
           txns.removeWhere((t) => t.id == r.id);
           if (r.deleted || data == null) {
@@ -752,6 +773,7 @@ class Ledger extends ChangeNotifier {
     catMemory = await _loadCatMemory();
     await _loadCustomCats();
     pendingCancels = await _loadCancels();
+    quiet = await store.getSetting(quietKey) == '1';
     _sort();
     notifyListeners();
   }

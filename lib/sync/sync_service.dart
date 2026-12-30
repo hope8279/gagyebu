@@ -209,8 +209,13 @@ class SyncService extends ChangeNotifier {
     final items = await readPushQueue(ledger);
     if (items.isEmpty) return;
     await ledger.store.setSetting(pushQueueKey, '[]');
+    final open = [
+      for (final m in items)
+        if (ledger.txnById('${m['id']}')?.hidden != true) {...m}..remove('id'),
+    ];
+    if (open.isEmpty) return;
     try {
-      await remote.notify(hid, items);
+      await remote.notify(hid, open);
     } catch (_) {}
   }
 

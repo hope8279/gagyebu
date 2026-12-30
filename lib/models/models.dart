@@ -53,6 +53,7 @@ class Txn {
     this.cancelled = false,
     this.refunded = 0,
     this.card = '',
+    this.hidden = false,
   }) : date = dateOnly(date),
        createdAt = createdAt ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -89,6 +90,9 @@ class Txn {
   /// 나중에 같은 카드사 카드를 여러 장 쓰게 되면 카드별로 나누는 데 써요.
   final String card;
 
+  /// 나만 보기: 가족 가계부에 올리지 않고 이 기기에만 둬요.
+  final bool hidden;
+
   /// 실제로 쓴 금액: 취소됐으면 0, 부분 취소됐으면 그만큼 뺀 금액.
   int get net => cancelled ? 0 : (amount - refunded).clamp(0, amount);
 
@@ -106,6 +110,7 @@ class Txn {
     bool? cancelled,
     int? refunded,
     String? card,
+    bool? hidden,
   }) => Txn(
     id: id,
     type: type ?? this.type,
@@ -124,6 +129,7 @@ class Txn {
     cancelled: cancelled ?? this.cancelled,
     refunded: refunded ?? this.refunded,
     card: card ?? this.card,
+    hidden: hidden ?? this.hidden,
   );
 
   Map<String, Object?> toMap() => {
@@ -144,6 +150,7 @@ class Txn {
     'cancelled': cancelled ? 1 : 0,
     'refunded': refunded,
     'card': card,
+    'hidden': hidden ? 1 : 0,
   };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -164,6 +171,7 @@ class Txn {
     cancelled: m['cancelled'] == 1 || m['cancelled'] == true,
     refunded: (m['refunded'] as num?)?.toInt() ?? 0,
     card: (m['card'] as String?) ?? '',
+    hidden: m['hidden'] == 1 || m['hidden'] == true,
   );
 }
 

@@ -109,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: Column(
         children: [
           if (tab < 3) MonthHeader(stats: tab == 2) else const AssetsHeader(),
+          if (ledger.shared && ledger.quiet) const QuietBanner(),
           if (tab < 3) const CancelAskBanner(),
           if (tab < 3 && ledger.toReview.isNotEmpty) ReviewBanner(count: ledger.toReview.length),
           Expanded(child: body),
@@ -133,6 +134,38 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(icon: Icon(Icons.pie_chart_outline), label: '통계'),
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: '자산'),
         ],
+      ),
+    );
+  }
+}
+
+/// 조용히 기록하기가 켜져 있는 동안 (끄는 걸 잊지 않게).
+class QuietBanner extends StatelessWidget {
+  const QuietBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      key: const Key('quietBanner'),
+      color: cs.inverseSurface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, size: 18, color: cs.onInverseSurface),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('조용히 기록 중 · 가족에게 안 보여요', style: TextStyle(color: cs.onInverseSurface, fontSize: 14)),
+            ),
+            TextButton(
+              key: const Key('quietOff'),
+              style: TextButton.styleFrom(foregroundColor: cs.inversePrimary, visualDensity: VisualDensity.compact),
+              onPressed: () => context.read<Ledger>().setQuiet(false),
+              child: const Text('끄기'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -407,6 +440,10 @@ class TxnTile extends StatelessWidget {
                           color: t.checked ? muted : AppColors.band(context),
                           semanticLabel: t.checked ? '결제 알림' : '확인 전 자동 기록',
                         ),
+                      ],
+                      if (t.hidden) ...[
+                        const SizedBox(width: 4),
+                        Icon(Icons.lock_outline, size: 14, color: muted, semanticLabel: '나만 보기'),
                       ],
                       if (t.recurId != null) ...[
                         const SizedBox(width: 4),

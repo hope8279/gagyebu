@@ -62,6 +62,9 @@ class _EntryFormState extends State<EntryForm> {
   String? toAccount;
   bool repeat = false;
   bool cancelled = false;
+
+  /// 나만 보기 (가족 가계부에 올리지 않아요).
+  late bool hidden;
   String? error;
 
   /// 결제 문자·알림 원문 (있으면 아래에 보여 줘요).
@@ -80,6 +83,7 @@ class _EntryFormState extends State<EntryForm> {
     time = e?.time ?? hhmm(DateTime.now()); // 새로 적을 때는 지금 시각
     category = e?.category ?? '';
     cancelled = e?.cancelled ?? false;
+    hidden = e?.hidden ?? (l.shared && l.quiet);
     if ((e?.refunded ?? 0) > 0) _refund.text = won(e!.refunded);
     _fixCategory();
     final ids = l.accounts.map((a) => a.id).toList();
@@ -248,6 +252,12 @@ class _EntryFormState extends State<EntryForm> {
     });
   }
 
+  /// 내가 적은 내역만 숨길 수 있어요 (가족이 적은 걸 숨기면 가족 쪽에서 지워지니까).
+  bool get _canHide {
+    final e = widget.existing;
+    return hidden || (l.shared && (e == null || e.hidden || e.author == l.author));
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -294,10 +304,12 @@ class _EntryFormState extends State<EntryForm> {
       raw: raw,
       time: time,
       card: card,
+      hidden: hidden,
       cancelled: cancelled || (!cancelled && parseWon(_refund.text) >= amount && amount > 0),
       refunded: cancelled || parseWon(_refund.text) >= amount ? 0 : parseWon(_refund.text),
     );
-    if (t.type != TxType.transfer) unawaited(l.rememberCategory(t.type, t.memo, t.category));
+    // 가게별 분류 기억은 가족과 같이 써서, 나만 보기 내역은 남기지 않아요
+    if (t.type != TxType.transfer && !t.hidden) unawaited(l.rememberCategory(t.type, t.memo, t.category));
     final review = widget.review;
     if (review != null) {
       await l.saveTxn(t);
@@ -574,6 +586,16 @@ class _EntryFormState extends State<EntryForm> {
               ),
             ),
             if (raw.isNotEmpty) RawMessage(raw, onReparse: _reparse, onBlock: _block),
+            if (widget.review == null && _canHide)
+              SwitchListTile(
+                key: const Key('hidden'),
+                contentPadding: EdgeInsets.zero,
+                value: hidden,
+                onChanged: (v) => setState(() => hidden = v),
+                secondary: Icon(hidden ? Icons.lock_outline : Icons.lock_open_outlined),
+                title: const Text('나만 보기'),
+                subtitle: const Text('가족에게 안 보이고 이 기기에만 저장돼요. 앱을 지우거나 다시 로그인하면 사라져요'),
+              ),
             if (widget.existing != null && widget.review == null && type != TxType.transfer)
               SwitchListTile(
                 key: const Key('cancelled'),
