@@ -17,6 +17,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 같은 브랜치는 하나씩 차례로: 동시에 돌면 늦게 끝난 예전 버전이 새 버전을 덮어써요
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   FLUTTER_VERSION: 3.50.2
   DEFINES: --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_KEY=${{ secrets.SUPABASE_KEY }}
