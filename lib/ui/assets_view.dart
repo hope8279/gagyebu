@@ -207,43 +207,43 @@ class AssetsView extends StatelessWidget {
                   ),
               ],
             ),
-          SectionBox(
-            title: '매월 반복',
-            children: [
-              if (l.recurring.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                  child: Text('내역을 입력할 때 ‘매월 반복’을 켜면 여기에 보여요.', style: TextStyle(color: muted, fontSize: 14)),
-                ),
-              for (final r in l.recurring)
-                ListTile(
-                  leading: Dot(r.type == TxType.transfer ? transferColor : categoryColor(r.type, r.category), size: 10),
-                  title: Text(r.memo.isEmpty ? (r.type == TxType.transfer ? '이체' : r.category) : r.memo),
-                  subtitle: Text('매월 ${r.day}일 · 다음 ${r.next.month}/${r.next.day} · ${l.accountName(r.accountId)}'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${won(r.amount)}원',
-                        style: TextStyle(
-                          color: AppColors.forType(context, r.type),
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
+          // 새로 등록하는 곳은 없어요 (결제 알림으로 다 기록돼서). 예전에 등록한 게 있을 때만 보여요
+          if (l.recurring.isNotEmpty)
+            SectionBox(
+              title: '매월 반복',
+              children: [
+                for (final r in l.recurring)
+                  ListTile(
+                    leading: Dot(
+                      r.type == TxType.transfer ? transferColor : categoryColor(r.type, r.category),
+                      size: 10,
+                    ),
+                    title: Text(r.memo.isEmpty ? (r.type == TxType.transfer ? '이체' : r.category) : r.memo),
+                    subtitle: Text('매월 ${r.day}일 · 다음 ${r.next.month}/${r.next.day} · ${l.accountName(r.accountId)}'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${won(r.amount)}원',
+                          style: TextStyle(
+                            color: AppColors.forType(context, r.type),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: '반복 그만하기',
-                        icon: const Icon(Icons.close),
-                        onPressed: () async {
-                          final ok = await confirmDialog(context, '반복을 그만할까요?', '이미 기록된 내역은 그대로 남아요.');
-                          if (ok) await l.deleteRecurring(r.id);
-                        },
-                      ),
-                    ],
+                        IconButton(
+                          tooltip: '반복 그만하기',
+                          icon: const Icon(Icons.close),
+                          onPressed: () async {
+                            final ok = await confirmDialog(context, '반복을 그만할까요?', '이미 기록된 내역은 그대로 남아요.');
+                            if (ok) await l.deleteRecurring(r.id);
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );

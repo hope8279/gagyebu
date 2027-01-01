@@ -60,7 +60,6 @@ class _EntryFormState extends State<EntryForm> {
   late String category;
   late String account;
   String? toAccount;
-  bool repeat = false;
   bool cancelled = false;
 
   /// 나만 보기 (가족 가계부에 올리지 않아요).
@@ -318,12 +317,7 @@ class _EntryFormState extends State<EntryForm> {
     }
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(widget.hostContext);
-    if (repeat && e == null) {
-      await l.addRecurring(t); // 반복 규칙이 오늘까지의 내역을 만들어요
-      l.selectDay(date);
-    } else {
-      await l.saveTxn(t);
-    }
+    await l.saveTxn(t);
     nav.pop();
     messenger
       ..hideCurrentSnackBar()
@@ -331,7 +325,7 @@ class _EntryFormState extends State<EntryForm> {
         SnackBar(
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
-          content: Text(e != null ? '수정했어요.' : (repeat ? '매월 ${date.day}일에 반복해서 기록할게요.' : '저장했어요.')),
+          content: Text(e != null ? '수정했어요.' : '저장했어요.'),
         ),
       );
   }
@@ -616,14 +610,6 @@ class _EntryFormState extends State<EntryForm> {
                   inputFormatters: [ThousandsFormatter()],
                   decoration: const InputDecoration(hintText: '0', suffixText: '원', helperText: '돌려받은 금액만큼 합계에서 빼요'),
                 ),
-              ),
-            if (widget.existing == null)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: repeat,
-                onChanged: (v) => setState(() => repeat = v),
-                title: const Text('매월 반복'),
-                subtitle: Text('매월 ${date.day}일에 자동으로 기록해요 (월세, 구독료, 급여 등)'),
               ),
             const SizedBox(height: 12),
             if (widget.review != null)

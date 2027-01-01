@@ -591,4 +591,29 @@ void main() {
       }
     }
   });
+
+  testWidgets('매월 반복은 새로 등록할 수 없고, 예전에 등록한 게 있을 때만 자산 탭에 보여요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    await tester.tap(find.byKey(const Key('add')));
+    await tester.pumpAndSettle();
+    expect(find.text('매월 반복', skipOffstage: false), findsNothing);
+    Navigator.of(tester.element(find.text('저장').last)).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('자산'));
+    await tester.pumpAndSettle();
+    expect(find.text('매월 반복'), findsNothing);
+    await l.addRecurring(
+      Txn(id: 'r', type: TxType.expense, date: now, amount: 9900, accountId: l.accounts.first.id, memo: '동네구독'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('매월 반복'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -300)); // + 버튼에 가리지 않게
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('반복 그만하기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('매월 반복'), findsNothing);
+    expect(l.txns.where((t) => t.memo == '동네구독').length, 1); // 기록된 내역은 그대로
+  });
 }
