@@ -157,14 +157,7 @@ class AssetsView extends StatelessWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          '${(bal[a.id] ?? 0) < 0 ? '−' : ''}${won((bal[a.id] ?? 0).abs())}원',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
-                            color: (bal[a.id] ?? 0) < 0 ? AppColors.expense(context) : null,
-                          ),
-                        ),
+                        _AccountAmount(spend: l.spendOf(a), balance: bal[a.id] ?? 0),
                         Icon(Icons.chevron_right, color: muted, size: 20),
                       ],
                     ),
@@ -246,6 +239,30 @@ class AssetsView extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 계좌 오른쪽 금액: 쓴 금액(아래에 무슨 금액인지)이나 잔액.
+class _AccountAmount extends StatelessWidget {
+  const _AccountAmount({required this.spend, required this.balance});
+  final AccountSpend? spend;
+  final int balance;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = spend == null ? balance : -spend!.amount;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          '${v < 0 ? '−' : ''}${won(v.abs())}원',
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: v < 0 ? AppColors.expense(context) : null),
+        ),
+        if (spend != null)
+          Text(spend!.label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
+      ],
     );
   }
 }
@@ -406,7 +423,11 @@ class _AccountFormState extends State<_AccountForm> {
             inputFormatters: [ThousandsFormatter()],
             decoration: InputDecoration(
               labelText: group == AccountGroup.card ? '시작할 때 갚을 금액' : '시작할 때 잔액',
-              helperText: '기록을 시작한 시점의 금액이에요. 이후 잔액은 내역으로 계산돼요.',
+              helperText: group == AccountGroup.card
+                  ? '계좌 세부 화면의 누적 금액에만 더해져요.'
+                  : group == AccountGroup.cash
+                  ? '적어 두면 잔액을, 비워 두면 이번 달 쓴 금액을 보여 줘요.'
+                  : '기록을 시작한 시점의 금액이에요. 이후 잔액은 내역으로 계산돼요.',
               suffixText: '원',
             ),
           ),

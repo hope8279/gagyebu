@@ -142,11 +142,11 @@ void main() {
     // 세부 화면: 이번 달 내역과 잔액, 결제 예정 줄
     expect(find.byKey(const Key('acctBill')), findsOneWidget);
     expect(find.text('2027년 1월'), findsOneWidget);
-    expect(find.text('잔액 −50,000'), findsOneWidget); // 12월 45,000 + 1월 5,000
+    expect(find.text('누적 −50,000'), findsOneWidget); // 12월 45,000 + 1월 5,000
     // 지난달로 가면 12월 내역
     await tester.tap(find.byTooltip('이전'));
     await tester.pumpAndSettle();
-    expect(find.text('잔액 −45,000'), findsOneWidget);
+    expect(find.text('누적 −45,000'), findsOneWidget);
     // 월별
     await tester.tap(find.text('월별'));
     await tester.pumpAndSettle();

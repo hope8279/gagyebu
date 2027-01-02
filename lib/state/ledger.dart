@@ -434,9 +434,44 @@ class Ledger extends ChangeNotifier {
     return [for (final t in list) AccountEntry(t, deltaFor(t, accountId), bal += deltaFor(t, accountId))];
   }
 
+  // ---------- 쓴 금액으로 보여 주는 계좌 (다시 0부터 시작) ----------
+  /// 토스·카카오페이 같은 결제 앱 (토스뱅크 같은 은행은 아니에요).
+  static bool isPayApp(Account a) {
+    final n = a.name.replaceAll(RegExp(r'\s'), '').toLowerCase();
+    return a.group == AccountGroup.bank &&
+        (n == '토스' || n == '페이코' || n.endsWith('페이') || n.endsWith('pay') || n.endsWith('월렛'));
+  }
+
+  /// 쌓인 총액 대신 보여 줄 금액. 잔액을 보는 계좌(통장·저축 등)면 null.
+  /// - 결제일을 정한 카드: 아직 안 나간 카드값. 결제일이 지나면 그때 나간 이용 기간만큼 빠져요.
+  /// - 결제일이 없는 카드, 결제 앱, 현금: 이번 달에 쓴 금액 (매월 1일에 다시 0).
+  ///   현금·결제 앱에 ‘시작할 때 잔액’을 적어 뒀으면 잔액을 맞춰 쓰는 것이라 그대로 잔액으로 봐요.
+  AccountSpend? spendOf(Account a) {
+    if (a.group == AccountGroup.card && a.hasBill) {
+      // 다음 결제일에 나갈 이용 기간의 첫날부터가 아직 안 나간 사용분
+      final (from, _) = billPeriod(a.billStart, nextPayDate(a.payDay, today));
+      return AccountSpend(spentOn(a.id, from, DateTime(9999)), unpaid: true);
+    }
+    final monthly = a.group == AccountGroup.card || ((a.group == AccountGroup.cash || isPayApp(a)) && a.initial <= 0);
+    if (!monthly) return null;
+    return AccountSpend(
+      spentOn(a.id, DateTime(today.year, today.month), DateTime(today.year, today.month + 1, 0)),
+      unpaid: false,
+    );
+  }
+
+  /// 자산은 통장·저축 등의 잔액, 부채는 카드값과 마이너스 통장.
+  /// 현금·결제 앱으로 쓴 돈은 이미 나간 돈이라 부채에 넣지 않아요.
   ({int assets, int debts}) netWorth() {
+    final bal = balances();
     var a = 0, d = 0;
-    for (final v in balances().values) {
+    for (final acc in accounts) {
+      final spend = spendOf(acc);
+      if (spend != null) {
+        if (acc.group == AccountGroup.card) d += spend.amount;
+        continue;
+      }
+      final v = bal[acc.id] ?? 0;
       if (v >= 0) {
         a += v;
       } else {
@@ -959,6 +994,17 @@ class Ledger extends ChangeNotifier {
 }
 
 /// 카드 한 장의 이번 실적 기간 현황.
+/// 다시 0부터 시작하는 계좌에 보여 줄 쓴 금액.
+class AccountSpend {
+  AccountSpend(this.amount, {required this.unpaid});
+  final int amount;
+
+  /// true 면 아직 안 나간 카드값, false 면 이번 달에 쓴 금액.
+  final bool unpaid;
+
+  String get label => unpaid ? '아직 안 나간 금액' : '이번 달 쓴 금액';
+}
+
 /// 카드 결제 예정: [payDate] 에 [start]~[end] 사용분 [amount] 원.
 class CardBill {
   CardBill(this.account, this.payDate, this.start, this.end, this.amount, {required this.inProgress});

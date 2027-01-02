@@ -616,4 +616,21 @@ void main() {
     expect(find.text('매월 반복'), findsNothing);
     expect(l.txns.where((t) => t.memo == '동네구독').length, 1); // 기록된 내역은 그대로
   });
+
+  testWidgets('자산 탭: 카드와 현금은 이번 달 쓴 금액을 보여 줘요', (tester) async {
+    final l = await pumpApp(tester, empty: true);
+    final card = l.accounts.firstWhere((a) => a.group == AccountGroup.card);
+    await l.saveTxn(
+      Txn(id: 'x', type: TxType.expense, date: DateTime(2026, 11, 30), amount: 70000, accountId: card.id),
+    );
+    await l.saveTxn(Txn(id: 'y', type: TxType.expense, date: now, amount: 12000, accountId: card.id));
+    await tester.tap(find.text('자산'));
+    await tester.pumpAndSettle();
+    expect(find.text('−12,000원'), findsOneWidget);
+    expect(find.text('이번 달 쓴 금액'), findsNWidgets(2)); // 카드, 현금
+    await tester.tap(find.text(card.name));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('acctSpend')), findsOneWidget);
+    expect(find.text('누적 −82,000'), findsOneWidget);
+  });
 }

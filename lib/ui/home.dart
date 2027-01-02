@@ -368,11 +368,12 @@ class MonthHeader extends StatelessWidget {
 
 /// 거래 한 줄. 누르면 수정 화면이 열려요.
 class TxnTile extends StatelessWidget {
-  const TxnTile(this.t, {super.key, this.balance});
+  const TxnTile(this.t, {super.key, this.balance, this.balanceLabel = '잔액'});
   final Txn t;
 
   /// 계좌 세부 화면: 이 내역 뒤의 계좌 잔액 (금액 아래 작게).
   final int? balance;
+  final String balanceLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -469,7 +470,7 @@ class TxnTile extends StatelessWidget {
                 ),
                 if (balance != null)
                   Text(
-                    '잔액 ${balance! < 0 ? '−' : ''}${won(balance!.abs())}',
+                    '$balanceLabel ${balance! < 0 ? '−' : ''}${won(balance!.abs())}',
                     style: TextStyle(color: muted, fontSize: 12),
                   ),
               ],

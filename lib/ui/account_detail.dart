@@ -63,6 +63,9 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
     final a = l.accountById(widget.accountId);
     if (a == null) return const Scaffold(body: Center(child: Text('지워진 계좌예요')));
     final h = l.accountHistory(a.id);
+    // 다시 0부터 시작하는 계좌(카드·현금·결제 앱)는 쌓인 금액이 잔액이 아니라서 ‘누적’
+    final spend = l.spendOf(a);
+    final bal = spend == null ? '잔액' : '누적';
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     // 탭마다 기간
@@ -130,10 +133,25 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
             head('들어온 돈', won(sum.inflow), color: AppColors.forType(context, TxType.income)),
             head('나간 돈', won(sum.outflow), color: AppColors.forType(context, TxType.expense)),
             head('합계', '${sum.net < 0 ? '−' : ''}${won(sum.net.abs())}'),
-            head('잔액', '${sum.end < 0 ? '−' : ''}${won(sum.end.abs())}'),
+            head(bal, '${sum.end < 0 ? '−' : ''}${won(sum.end.abs())}'),
           ],
         ),
       ),
+      if (spend != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+          child: Row(
+            children: [
+              Text(spend.label, style: TextStyle(color: muted)),
+              const Spacer(),
+              Text(
+                '${won(spend.amount)}원',
+                key: const Key('acctSpend'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+            ],
+          ),
+        ),
       if (a.hasPerf || a.hasBill)
         Container(
           margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
@@ -161,7 +179,7 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
       final sums = [for (final m in months) _sum(h, a.initial, m, DateTime(m.year, m.month + 1, 0))];
       final labels = [for (final m in months) '${m.month}월'];
       body.addAll([
-        _ChartTitle('월말 잔액'),
+        _ChartTitle('월말 $bal'),
         SizedBox(
           height: 180,
           child: CustomPaint(
@@ -231,7 +249,7 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
             ),
           );
         }
-        body.add(TxnTile(e.txn, balance: e.balance));
+        body.add(TxnTile(e.txn, balance: e.balance, balanceLabel: bal));
       }
     } else {
       // 월별 / 연별 표
@@ -301,7 +319,7 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
                   SizedBox(
                     width: 110,
                     child: Text(
-                      '잔액 ${s.end < 0 ? '−' : ''}${won(s.end.abs())}',
+                      '$bal ${s.end < 0 ? '−' : ''}${won(s.end.abs())}',
                       textAlign: TextAlign.end,
                       style: TextStyle(color: muted, fontSize: 13),
                     ),

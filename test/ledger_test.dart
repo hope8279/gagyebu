@@ -272,4 +272,81 @@ void main() {
       expect(l.month, DateTime(2025, 1)); // 걸친 주는 날이 많은 달
     });
   });
+
+  group('카드·결제 앱·현금은 다시 0부터', () {
+    var today = DateTime(2027, 1, 2);
+    Future<Ledger> start() async {
+      final l = Ledger(MemoryStore(), clock: () => today);
+      await l.load(runRecurringNow: false);
+      await l.clearAll();
+      return l;
+    }
+
+    Future<Account> add(
+      Ledger l,
+      String name,
+      AccountGroup g, {
+      int initial = 0,
+      int payDay = 0,
+      int billStart = 1,
+    }) async {
+      final a = l.newAccount(name, g, 0).copyWith(initial: initial, payDay: payDay, billStart: billStart);
+      await l.saveAccount(a);
+      return a;
+    }
+
+    Future<void> spend(Ledger l, Account a, int n, DateTime d) =>
+        l.saveTxn(Txn(id: l.newId(), type: TxType.expense, date: d, amount: n, accountId: a.id));
+
+    test('결제일을 정한 카드: 결제일이 지나면 그 이용 기간만큼 빠져요', () async {
+      today = DateTime(2027, 1, 2);
+      final l = await start();
+      final c = await add(l, '가짜카드', AccountGroup.card, payDay: 14);
+      await spend(l, c, 1000, DateTime(2026, 11, 20)); // 12/14 에 나감
+      await spend(l, c, 20000, DateTime(2026, 12, 20)); // 1/14 에 나갈 것
+      await spend(l, c, 300, DateTime(2027, 1, 1)); // 2/14 에 나갈 것
+      expect((l.spendOf(c)!.amount, l.spendOf(c)!.unpaid), (20300, true));
+      expect(l.netWorth().debts, 20300);
+      today = DateTime(2027, 1, 14); // 결제일 당일은 아직
+      expect(l.spendOf(c)!.amount, 20300);
+      today = DateTime(2027, 1, 15);
+      expect(l.spendOf(c)!.amount, 300);
+    });
+
+    test('이용 기간이 18일 시작이어도 맞아요', () async {
+      today = DateTime(2027, 1, 31);
+      final l = await start();
+      final c = await add(l, '가짜카드', AccountGroup.card, payDay: 1, billStart: 18);
+      await spend(l, c, 10, DateTime(2026, 12, 17));
+      await spend(l, c, 200, DateTime(2026, 12, 18));
+      await spend(l, c, 3000, DateTime(2027, 1, 18));
+      expect(l.spendOf(c)!.amount, 3200);
+      today = DateTime(2027, 2, 2);
+      expect(l.spendOf(c)!.amount, 3000);
+    });
+
+    test('결제일 없는 카드·토스·카카오페이·현금은 이번 달 것만, 통장은 그대로 잔액', () async {
+      today = DateTime(2027, 1, 2);
+      final l = await start();
+      final all = [
+        await add(l, '무결제일카드', AccountGroup.card),
+        await add(l, '토스', AccountGroup.bank),
+        await add(l, '카카오페이', AccountGroup.bank),
+        await add(l, '지갑돈', AccountGroup.cash),
+      ];
+      for (final a in all) {
+        await spend(l, a, 5000, DateTime(2026, 12, 31));
+        await spend(l, a, 700, DateTime(2027, 1, 1));
+        expect((a.name, l.spendOf(a)!.amount, l.spendOf(a)!.unpaid), (a.name, 700, false));
+      }
+      final bank = await add(l, '토스뱅크', AccountGroup.bank, initial: 10000);
+      final wallet = await add(l, '잔액현금', AccountGroup.cash, initial: 3000);
+      await spend(l, bank, 4000, DateTime(2026, 12, 31));
+      expect((l.spendOf(bank), l.spendOf(wallet)), (null, null));
+      // 부채는 카드만 (현금·결제 앱은 이미 나간 돈)
+      expect(l.netWorth(), (assets: 6000 + 3000, debts: 700));
+      today = DateTime(2027, 2, 1);
+      expect([for (final a in all) l.spendOf(a)!.amount], [0, 0, 0, 0]);
+    });
+  });
 }
