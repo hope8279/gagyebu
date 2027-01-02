@@ -298,32 +298,35 @@ void main() {
     Future<void> spend(Ledger l, Account a, int n, DateTime d) =>
         l.saveTxn(Txn(id: l.newId(), type: TxType.expense, date: d, amount: n, accountId: a.id));
 
-    test('결제일을 정한 카드도 매월 1일에 0부터, 부채는 아직 안 나간 카드값 전체', () async {
+    test('결제일을 정한 카드: 이용 기간이 새로 시작하는 날 0부터, 부채는 아직 안 나간 카드값 전체', () async {
+      today = DateTime(2027, 1, 17);
+      final l = await start();
+      final c = await add(l, '가짜카드', AccountGroup.card, payDay: 1, billStart: 18);
+      await spend(l, c, 10, DateTime(2026, 12, 17)); // 1/1 에 나감
+      await spend(l, c, 200, DateTime(2026, 12, 18)); // 2/1 에 나갈 것
+      await spend(l, c, 40, DateTime(2027, 1, 17)); // 2/1 에 나갈 것
+      (DateTime?, int?, int, int) at() =>
+          (l.spendStart(c), l.spendOf(c), l.cardBills.single.amount, l.netWorth().debts);
+      expect(at(), (DateTime(2026, 12, 18), 240, 240, 240));
+      today = DateTime(2027, 1, 18);
+      expect(at(), (DateTime(2027, 1, 18), 0, 240, 240));
+      await spend(l, c, 3000, DateTime(2027, 1, 18)); // 3/1 에 나갈 것
+      expect(at(), (DateTime(2027, 1, 18), 3000, 240, 3240));
+      today = DateTime(2027, 2, 1); // 결제일 당일은 아직, 1일이라고 초기화되지 않아요
+      expect(at(), (DateTime(2027, 1, 18), 3000, 240, 3240));
+      today = DateTime(2027, 2, 2);
+      expect(at(), (DateTime(2027, 1, 18), 3000, 3000, 3000));
+    });
+
+    test('이용 기간이 1일 시작이면 매월 1일에 0부터', () async {
       today = DateTime(2027, 1, 2);
       final l = await start();
       final c = await add(l, '가짜카드', AccountGroup.card, payDay: 14);
-      await spend(l, c, 1000, DateTime(2026, 11, 20)); // 12/14 에 나감
       await spend(l, c, 20000, DateTime(2026, 12, 20)); // 1/14 에 나갈 것
       await spend(l, c, 300, DateTime(2027, 1, 1)); // 2/14 에 나갈 것
       expect((l.spendOf(c), l.cardBills.single.amount, l.netWorth().debts), (300, 20000, 20300));
-      today = DateTime(2027, 1, 14); // 결제일 당일은 아직
-      expect(l.netWorth().debts, 20300);
       today = DateTime(2027, 1, 15);
       expect((l.spendOf(c), l.cardBills.single.amount, l.netWorth().debts), (300, 300, 300));
-      today = DateTime(2027, 2, 1);
-      expect((l.spendOf(c), l.cardBills.single.amount, l.netWorth().debts), (0, 300, 300));
-    });
-
-    test('이용 기간이 18일 시작이어도 부채가 맞아요', () async {
-      today = DateTime(2027, 1, 31);
-      final l = await start();
-      final c = await add(l, '가짜카드', AccountGroup.card, payDay: 1, billStart: 18);
-      await spend(l, c, 10, DateTime(2026, 12, 17));
-      await spend(l, c, 200, DateTime(2026, 12, 18));
-      await spend(l, c, 3000, DateTime(2027, 1, 18));
-      expect((l.spendOf(c), l.netWorth().debts), (3000, 3200));
-      today = DateTime(2027, 2, 2);
-      expect((l.spendOf(c), l.netWorth().debts), (0, 3000));
     });
 
     test('결제일 없는 카드·토스·카카오페이·현금은 이번 달 것만, 통장은 그대로 잔액', () async {

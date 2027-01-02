@@ -442,13 +442,21 @@ class Ledger extends ChangeNotifier {
         (n == '토스' || n == '페이코' || n.endsWith('페이') || n.endsWith('pay') || n.endsWith('월렛'));
   }
 
-  /// 이번 달에 쓴 금액으로 보여 줄 계좌면 그 금액 (매월 1일에 다시 0): 카드, 결제 앱, 현금.
+  /// 쌓인 총액 대신 ‘언제부터 쓴 금액’을 보여 줄 계좌면 그 시작일: 카드, 결제 앱, 현금.
+  /// - 결제일을 정한 카드: 지금 이용 기간의 시작일 (카드마다 달라요)
+  /// - 그 밖: 이번 달 1일
   /// 나갈 카드값은 ‘다음 카드 결제 예정’에서 봐요. 잔액을 보는 계좌(통장·저축 등)면 null.
   /// 현금·결제 앱에 ‘시작할 때 잔액’을 적어 뒀으면 잔액을 맞춰 쓰는 것이라 그대로 잔액으로 봐요.
+  DateTime? spendStart(Account a) {
+    if (a.group == AccountGroup.card) return perfPeriod(a.hasBill ? a.billStart : 1, today).$1;
+    final monthly = (a.group == AccountGroup.cash || isPayApp(a)) && a.initial <= 0;
+    return monthly ? DateTime(today.year, today.month) : null;
+  }
+
+  /// [spendStart] 부터 한 달 동안 쓴 금액.
   int? spendOf(Account a) {
-    final monthly = a.group == AccountGroup.card || ((a.group == AccountGroup.cash || isPayApp(a)) && a.initial <= 0);
-    if (!monthly) return null;
-    return spentOn(a.id, DateTime(today.year, today.month), DateTime(today.year, today.month + 1, 0));
+    final from = spendStart(a);
+    return from == null ? null : spentOn(a.id, from, DateTime(from.year, from.month + 1, from.day - 1));
   }
 
   /// 아직 안 나간 카드값: 다음 결제일에 나갈 이용 기간의 첫날부터 쓴 금액.

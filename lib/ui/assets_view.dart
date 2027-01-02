@@ -157,7 +157,7 @@ class AssetsView extends StatelessWidget {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _AccountAmount(spend: l.spendOf(a), balance: bal[a.id] ?? 0),
+                        _AccountAmount(spend: l.spendOf(a), from: l.spendStart(a), balance: bal[a.id] ?? 0),
                         Icon(Icons.chevron_right, color: muted, size: 20),
                       ],
                     ),
@@ -245,8 +245,9 @@ class AssetsView extends StatelessWidget {
 
 /// 계좌 오른쪽 금액: 쓴 금액(아래에 무슨 금액인지)이나 잔액.
 class _AccountAmount extends StatelessWidget {
-  const _AccountAmount({required this.spend, required this.balance});
+  const _AccountAmount({required this.spend, required this.from, required this.balance});
   final int? spend;
+  final DateTime? from;
   final int balance;
 
   @override
@@ -261,7 +262,10 @@ class _AccountAmount extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: v < 0 ? AppColors.expense(context) : null),
         ),
         if (spend != null)
-          Text('이번 달 쓴 금액', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
+          Text(
+            '${from!.month}/${from!.day}부터',
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11),
+          ),
       ],
     );
   }

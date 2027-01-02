@@ -627,7 +627,7 @@ void main() {
     await tester.tap(find.text('자산'));
     await tester.pumpAndSettle();
     expect(find.text('−12,000원'), findsOneWidget);
-    expect(find.text('이번 달 쓴 금액'), findsNWidgets(2)); // 카드, 현금
+    expect(find.text('12/1부터'), findsNWidgets(2)); // 카드, 현금
     await tester.tap(find.text(card.name));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('acctSpend')), findsOneWidget);

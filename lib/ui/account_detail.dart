@@ -142,7 +142,7 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> with SingleTi
           padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
           child: Row(
             children: [
-              Text('이번 달 쓴 금액', style: TextStyle(color: muted)),
+              Text('${l.spendStart(a)!.month}월 ${l.spendStart(a)!.day}일부터 쓴 금액', style: TextStyle(color: muted)),
               const Spacer(),
               Text(
                 '${won(spend)}원',
