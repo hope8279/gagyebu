@@ -246,12 +246,12 @@ class AssetsView extends StatelessWidget {
 /// 계좌 오른쪽 금액: 쓴 금액(아래에 무슨 금액인지)이나 잔액.
 class _AccountAmount extends StatelessWidget {
   const _AccountAmount({required this.spend, required this.balance});
-  final AccountSpend? spend;
+  final int? spend;
   final int balance;
 
   @override
   Widget build(BuildContext context) {
-    final v = spend == null ? balance : -spend!.amount;
+    final v = spend == null ? balance : -spend!;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -261,7 +261,7 @@ class _AccountAmount extends StatelessWidget {
           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16, color: v < 0 ? AppColors.expense(context) : null),
         ),
         if (spend != null)
-          Text(spend!.label, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
+          Text('이번 달 쓴 금액', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
       ],
     );
   }
